@@ -14,15 +14,28 @@ router.get('/', authenticate, async (req, res) => {
       where.companyId = req.user.companyId;
     }
 
-    if (isCompanyExpense !== undefined) {
-      where.isCompanyExpense = isCompanyExpense === 'true';
+    if (req.user.role === 'admin') {
+      where.branchId = req.user.branchId;
+      where.isCompanyExpense = false;
+      where.shiftId = { not: null }; // Adminlar faqat smena operatsion xarajatlarini ko'radi, bosh ofis/yirik xarajatlar ko'rinmaydi
+    } else if (req.user.role === 'director') {
+      where.branchId = req.user.branchId;
+      if (isCompanyExpense !== undefined) {
+        where.isCompanyExpense = isCompanyExpense === 'true';
+      }
+    } else {
+      // Owner / superadmin
+      if (isCompanyExpense !== undefined) {
+        where.isCompanyExpense = isCompanyExpense === 'true';
+      }
+      if (branchId === 'company') {
+        where.branchId = null;
+        where.isCompanyExpense = true;
+      } else if (branchId && branchId !== 'all') {
+        where.branchId = parseInt(branchId);
+      }
     }
 
-    if (req.user.role === 'admin' || req.user.role === 'director') {
-      where.branchId = req.user.branchId;
-    } else if (branchId && branchId !== 'all') {
-      where.branchId = parseInt(branchId);
-    }
 
     if (categoryId && categoryId !== 'all') {
       where.categoryId = parseInt(categoryId);
@@ -113,7 +126,15 @@ router.post('/', authenticate, authorize('admin', 'director', 'owner'), async (r
       return res.status(403).json({ success: false, message: 'Avval smena boshlang!' });
     }
 
-    const targetBranchId = branchId ? parseInt(branchId) : req.user.branchId;
+    const isOwnerOrSuper = ['owner', 'superadmin'].includes(req.user.role);
+    const isComp = isOwnerOrSuper && Boolean(isCompanyExpense || branchId === 'company');
+
+    let targetBranchId = null;
+    if (branchId && branchId !== 'company' && branchId !== 'null') {
+      targetBranchId = parseInt(branchId);
+    } else if (!isComp) {
+      targetBranchId = req.user.branchId || null;
+    }
 
     let finalExpenseDate = new Date();
     if (expenseDate) {
@@ -125,7 +146,7 @@ router.post('/', authenticate, authorize('admin', 'director', 'owner'), async (r
       }
     }
 
-    if (shiftId) {
+    if (shiftId && !isComp) {
       const activeShift = await prisma.shift.findUnique({
         where: { id: parseInt(shiftId) }
       });
@@ -145,11 +166,11 @@ router.post('/', authenticate, authorize('admin', 'director', 'owner'), async (r
         companyId: req.user.companyId || 1,
         branchId: targetBranchId,
         adminId: req.user.id,
-        shiftId: shiftId ? parseInt(shiftId) : null,
+        shiftId: (shiftId && !isComp) ? parseInt(shiftId) : null,
         categoryId: parseInt(categoryId),
         amount: parseFloat(amount),
         description,
-        isCompanyExpense: Boolean(isCompanyExpense),
+        isCompanyExpense: Boolean(isComp),
         paymentSource: paymentSource || 'cash', // 'cash', 'bank', 'transfer'
         expenseDate: finalExpenseDate,
       },
@@ -159,6 +180,180 @@ router.post('/', authenticate, authorize('admin', 'director', 'owner'), async (r
     res.status(201).json({ success: true, data: expense, message: 'Xarajat muvaffaqiyatli qo\'shildi.' });
   } catch (error) {
     console.error('Error in POST /api/expenses:', error);
+    res.status(500).json({ success: false, message: 'Server xatosi.' });
+  }
+});
+
+// GET /api/expenses/marketing-roi - Marketing ROI (Return on Marketing Investment)
+router.get('/marketing-roi', authenticate, authorize('owner', 'superadmin', 'director'), async (req, res) => {
+  try {
+    const companyId = req.user.companyId || 1;
+    const { startDate, endDate } = req.query;
+
+    const now = new Date();
+    const defaultStart = new Date(Date.UTC(now.getFullYear(), now.getMonth(), 1, 0, 0, 0)).toISOString().split('T')[0];
+    const defaultEnd = new Date(Date.UTC(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59)).toISOString().split('T')[0];
+
+    const sDate = startDate ? new Date(startDate + 'T00:00:00.000Z') : new Date(defaultStart + 'T00:00:00.000Z');
+    const eDate = endDate ? new Date(endDate + 'T23:59:59.999Z') : new Date(defaultEnd + 'T23:59:59.999Z');
+
+    // 1. Marketing Expenses
+    const marketingExpenses = await prisma.expense.findMany({
+      where: {
+        companyId,
+        isCompanyExpense: true,
+        expenseDate: { gte: sDate, lte: eDate },
+        OR: [
+          { category: { name: { contains: 'marketing', mode: 'insensitive' } } },
+          { category: { name: { contains: 'reklama', mode: 'insensitive' } } },
+          { description: { contains: 'marketing', mode: 'insensitive' } },
+          { description: { contains: 'reklama', mode: 'insensitive' } },
+          { description: { contains: 'target', mode: 'insensitive' } },
+          { description: { contains: 'instagram', mode: 'insensitive' } }
+        ]
+      },
+      include: {
+        category: { select: { id: true, name: true } },
+        admin: { select: { id: true, name: true, username: true } }
+      },
+      orderBy: { expenseDate: 'desc' }
+    });
+
+    const totalMarketingCost = marketingExpenses.reduce((s, e) => s + (e.amount || 0), 0);
+
+    // 2. Leads in date range
+    const leads = await prisma.lead.findMany({
+      where: {
+        companyId,
+        createdAt: { gte: sDate, lte: eDate }
+      },
+      include: {
+        branch: { select: { id: true, name: true } }
+      }
+    });
+
+    const totalLeadsCount = leads.length;
+    const soldLeads = leads.filter(l => ['booked', 'sold', 'repeat_sale'].includes(l.stage));
+    const soldLeadsCount = soldLeads.length;
+    const totalLeadRevenue = soldLeads.reduce((s, l) => s + (l.revenue || 0), 0);
+
+    // Group by source (Channel)
+    const sourceMap = {};
+    for (const l of leads) {
+      const src = l.source || 'Boshqa';
+      if (!sourceMap[src]) {
+        sourceMap[src] = { source: src, totalLeads: 0, soldCount: 0, revenue: 0 };
+      }
+      sourceMap[src].totalLeads += 1;
+      if (['booked', 'sold', 'repeat_sale'].includes(l.stage)) {
+        sourceMap[src].soldCount += 1;
+        sourceMap[src].revenue += (l.revenue || 0);
+      }
+    }
+
+    const byChannel = Object.values(sourceMap).map(c => ({
+      ...c,
+      conversionRate: c.totalLeads > 0 ? Number(((c.soldCount / c.totalLeads) * 100).toFixed(1)) : 0,
+      avgCheck: c.soldCount > 0 ? Math.round(c.revenue / c.soldCount) : 0
+    })).sort((a, b) => b.revenue - a.revenue);
+
+    // Group by Branch
+    const branchMap = {};
+    for (const l of soldLeads) {
+      const bName = l.branch?.name || 'Filial belgilanmagan';
+      if (!branchMap[bName]) {
+        branchMap[bName] = { branchName: bName, soldCount: 0, revenue: 0 };
+      }
+      branchMap[bName].soldCount += 1;
+      branchMap[bName].revenue += (l.revenue || 0);
+    }
+    const byBranch = Object.values(branchMap).sort((a, b) => b.revenue - a.revenue);
+
+    // Group leads daily for chart
+    const dailyMap = {};
+    const curr = new Date(sDate);
+    const end = new Date(eDate);
+    const maxDays = 90;
+    let dayCount = 0;
+    while (curr <= end && dayCount < maxDays) {
+      const dStr = curr.toISOString().split('T')[0];
+      const day = String(curr.getUTCDate()).padStart(2, '0');
+      const month = String(curr.getUTCMonth() + 1).padStart(2, '0');
+      dailyMap[dStr] = {
+        date: dStr,
+        formattedDate: `${day}.${month}`,
+        leadsCount: 0,
+        soldCount: 0,
+        revenue: 0
+      };
+      curr.setUTCDate(curr.getUTCDate() + 1);
+      dayCount++;
+    }
+
+    for (const l of leads) {
+      const dStr = new Date(l.createdAt).toISOString().split('T')[0];
+      if (!dailyMap[dStr]) {
+        const dObj = new Date(l.createdAt);
+        const day = String(dObj.getUTCDate()).padStart(2, '0');
+        const month = String(dObj.getUTCMonth() + 1).padStart(2, '0');
+        dailyMap[dStr] = {
+          date: dStr,
+          formattedDate: `${day}.${month}`,
+          leadsCount: 0,
+          soldCount: 0,
+          revenue: 0
+        };
+      }
+      dailyMap[dStr].leadsCount += 1;
+      if (['booked', 'sold', 'repeat_sale'].includes(l.stage)) {
+        dailyMap[dStr].soldCount += 1;
+        dailyMap[dStr].revenue += (l.revenue || 0);
+      }
+    }
+    const dailyLeads = Object.values(dailyMap).sort((a, b) => a.date.localeCompare(b.date));
+
+    // KPI Metrics
+    const netProfit = totalLeadRevenue - totalMarketingCost;
+    const roiMultiplier = totalMarketingCost > 0 ? Number((totalLeadRevenue / totalMarketingCost).toFixed(2)) : null;
+    const romiPercent = totalMarketingCost > 0 ? Number((((totalLeadRevenue - totalMarketingCost) / totalMarketingCost) * 100).toFixed(1)) : null;
+    const cac = soldLeadsCount > 0 ? Math.round(totalMarketingCost / soldLeadsCount) : 0;
+    const costPerLead = totalLeadsCount > 0 ? Math.round(totalMarketingCost / totalLeadsCount) : 0;
+
+    res.json({
+      success: true,
+      data: {
+        period: {
+          startDate: startDate || defaultStart,
+          endDate: endDate || defaultEnd
+        },
+        summary: {
+          totalMarketingCost,
+          totalLeadRevenue,
+          netProfit,
+          roiMultiplier,
+          romiPercent,
+          totalLeadsCount,
+          soldLeadsCount,
+          conversionRate: totalLeadsCount > 0 ? Number(((soldLeadsCount / totalLeadsCount) * 100).toFixed(1)) : 0,
+          cac,
+          costPerLead
+        },
+        byChannel,
+        byBranch,
+        dailyLeads,
+        marketingExpenses: marketingExpenses.map(e => ({
+          id: e.id,
+          amount: e.amount,
+          description: e.description,
+          paymentSource: e.paymentSource || 'cash',
+          expenseDate: e.expenseDate,
+          categoryName: e.category?.name || 'Marketing va reklama',
+          adminName: e.admin?.name || 'Rahbariyat'
+        }))
+      }
+    });
+  } catch (error) {
+    console.error('Error in GET /api/expenses/marketing-roi:', error);
     res.status(500).json({ success: false, message: 'Server xatosi.' });
   }
 });
@@ -190,8 +385,12 @@ router.put('/:id', authenticate, authorize('owner', 'superadmin', 'admin', 'dire
         updateData.expenseDate = new Date(expenseDate);
       }
     }
-    if (branchId) updateData.branchId = parseInt(branchId);
-    if (isCompanyExpense !== undefined) updateData.isCompanyExpense = Boolean(isCompanyExpense);
+    if (branchId !== undefined) {
+      updateData.branchId = (branchId && branchId !== 'company' && branchId !== 'null') ? parseInt(branchId) : null;
+    }
+    if (isCompanyExpense !== undefined && ['owner', 'superadmin'].includes(req.user.role)) {
+      updateData.isCompanyExpense = Boolean(isCompanyExpense);
+    }
     if (paymentSource) updateData.paymentSource = paymentSource;
 
     const updatedExpense = await prisma.expense.update({

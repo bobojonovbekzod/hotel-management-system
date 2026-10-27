@@ -25,6 +25,7 @@ function ManageBookingModal({ bookingId, onClose, onSuccess }) {
   // Transfer state
   const [freeRooms, setFreeRooms] = useState([]);
   const [selectedRoomId, setSelectedRoomId] = useState('');
+  const [hasAdditionalFee, setHasAdditionalFee] = useState(false);
   const [additionalPrice, setAdditionalPrice] = useState('');
   const [transferPaymentMethod, setTransferPaymentMethod] = useState('cash');
 
@@ -126,10 +127,11 @@ function ManageBookingModal({ bookingId, onClose, onSuccess }) {
     if (submittingTransfer) return;
     if (!selectedRoomId) return;
     setSubmittingTransfer(true);
+    const extraFee = hasAdditionalFee && additionalPrice ? parseFloat(parseNumberInput(additionalPrice)) : 0;
     try {
       await api.put(`/bookings/${bookingId}/transfer`, {
         newRoomId: selectedRoomId,
-        additionalPrice: additionalPrice ? parseFloat(parseNumberInput(additionalPrice)) : 0,
+        additionalPrice: extraFee,
         paymentMethod: transferPaymentMethod
       });
       toast.success('Xona ko\'chirildi');
@@ -451,24 +453,63 @@ function ManageBookingModal({ bookingId, onClose, onSuccess }) {
               </select>
             </div>
             
-            <div className="space-y-2">
-              <label className="text-sm text-slate-600 font-medium">Qo'shimcha ustama to'lov (agar bo'lsa)</label>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs text-slate-500 mb-1 block">Summa (so'm)</label>
-                  <input type="text" inputMode="decimal" placeholder="0" value={formatNumberInput(additionalPrice)} onChange={e => setAdditionalPrice(parseNumberInput(e.target.value))} className="input-field" />
+            <div className="pt-1">
+              <label className="flex items-center gap-3 p-3 bg-slate-50 hover:bg-slate-100/80 rounded-xl border border-slate-200 cursor-pointer transition-colors">
+                <input
+                  type="checkbox"
+                  checked={hasAdditionalFee}
+                  onChange={(e) => setHasAdditionalFee(e.target.checked)}
+                  className="w-4 h-4 rounded text-primary-600 focus:ring-primary-500 cursor-pointer"
+                />
+                <div className="flex-1">
+                  <span className="text-sm font-semibold text-slate-900 block">
+                    Mehmondan qo'shimcha to'lov olindi
+                  </span>
+                  <span className="text-xs text-slate-500 block">
+                    {hasAdditionalFee
+                      ? 'Qo\'shimcha to\'lov summasini kiriting (kassaga kirim qilinadi)'
+                      : 'Qo\'shimcha to\'lov olinmadi (faqat xona ko\'chiriladi, kassa o\'zgarmaydi)'}
+                  </span>
                 </div>
-                <div>
-                  <label className="text-xs text-slate-500 mb-1 block">To'lov turi</label>
-                  <select value={transferPaymentMethod} onChange={e => setTransferPaymentMethod(e.target.value)} className="input-field">
-                    {paymentMethods.map(p => (
-                      <option key={p.value} value={p.value}>{p.label}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-              <p className="text-xs text-slate-500">Agar xona narxlari farq qilsa, hisobga va faol smenaga tanlangan to'lov turi bo'yicha summa qo'shiladi.</p>
+              </label>
             </div>
+
+            {hasAdditionalFee && (
+              <div className="space-y-2 p-3 bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200 rounded-xl animate-in fade-in">
+                <label className="text-xs font-bold text-amber-900 dark:text-amber-300">
+                  Qo'shimcha ustama to'lov miqdori
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-xs text-slate-500 mb-1 block">Summa (so'm)</label>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      placeholder="Masalan: 50000"
+                      value={formatNumberInput(additionalPrice)}
+                      onChange={e => setAdditionalPrice(parseNumberInput(e.target.value))}
+                      className="input-field font-semibold text-primary-700"
+                      required={hasAdditionalFee}
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs text-slate-500 mb-1 block">To'lov turi</label>
+                    <select
+                      value={transferPaymentMethod}
+                      onChange={e => setTransferPaymentMethod(e.target.value)}
+                      className="input-field"
+                    >
+                      {paymentMethods.map(p => (
+                        <option key={p.value} value={p.value}>{p.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                <p className="text-[11px] text-amber-700 dark:text-amber-400">
+                  ⚠️ Diqqat: Bu yerga xonaning to'liq narxi EMAS, faqat mehmondan olingan QO'SHIMCHA farq kiritiladi.
+                </p>
+              </div>
+            )}
 
             <button 
               type="submit" 

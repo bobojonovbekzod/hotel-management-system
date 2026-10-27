@@ -7,7 +7,7 @@ import api from '../../lib/api';
 import { useAuth } from '../../contexts/AuthContext';
 import toast from 'react-hot-toast';
 import { format } from 'date-fns';
-import { DollarSign, TrendingUp, LogOut, CheckCircle, Clock, Building2, ClipboardList, Wallet, Smartphone, CreditCard, ArrowUp, ArrowDown, ArrowUpDown } from 'lucide-react';
+import { DollarSign, TrendingUp, LogOut, CheckCircle, Clock, Building2, ClipboardList, Wallet, Smartphone, CreditCard, ArrowUp, ArrowDown, ArrowUpDown, ArrowRightLeft, Landmark } from 'lucide-react';
 import ActiveIssuesBar from '../../components/admin/ActiveIssuesBar';
 
 export default function OwnerDashboard() {
@@ -108,46 +108,44 @@ export default function OwnerDashboard() {
     return 0;
   });
 
-  // E-mehmon uslubidagi gradient kartochkalar
+  // E-mehmon uslubidagi gradient kartochkalar (Asosiy 5 ta biznes ko'rsatkichi)
   const kpis = [
     {
-      label: 'Oylik tushum', value: (ov?.totalIncome || 0).toLocaleString(), unit: "so'm",
+      label: 'Oylik tushum',
+      value: (ov?.totalIncome || 0).toLocaleString(),
+      unit: "so'm",
       icon: DollarSign,
       gradient: 'linear-gradient(135deg, #7B5EA7 0%, #9B59B6 100%)',
       shadow: 'rgba(123, 94, 167, 0.4)',
     },
     {
-      label: 'QrCode oylik', value: (data?.paymentStats?.find(p => p.name === 'QrCode')?.value || 0).toLocaleString(), unit: "so'm",
-      icon: Smartphone,
-      gradient: 'linear-gradient(135deg, #F7971E 0%, #FFD200 100%)',
-      shadow: 'rgba(247, 151, 30, 0.4)',
-    },
-    {
-      label: 'Terminal oylik', value: (data?.paymentStats?.find(p => p.name === 'Terminal')?.value || 0).toLocaleString(), unit: "so'm",
-      icon: CreditCard,
-      gradient: 'linear-gradient(135deg, #11998e 0%, #38ef7d 100%)',
-      shadow: 'rgba(17, 153, 142, 0.4)',
-    },
-    {
-      label: 'Kartadan kartaga', value: (data?.paymentStats?.find(p => p.name === 'Karta/Karta')?.value || 0).toLocaleString(), unit: "so'm",
-      icon: CreditCard,
-      gradient: 'linear-gradient(135deg, #4A00E0 0%, #8E2DE2 100%)',
-      shadow: 'rgba(74, 0, 224, 0.4)',
-    },
-    {
-      label: 'Xarajat oylik', value: (ov?.totalExpenses || 0).toLocaleString(), unit: "so'm",
+      label: 'Xarajat oylik',
+      value: (ov?.totalExpenses || 0).toLocaleString(),
+      unit: "so'm",
       icon: LogOut,
       gradient: 'linear-gradient(135deg, #eb3349 0%, #f45c43 100%)',
       shadow: 'rgba(235, 51, 73, 0.4)',
     },
     {
-      label: 'Kassa (Naqd)', value: (ov?.cashBalance || 0).toLocaleString(), unit: "so'm",
+      label: 'Oylik Sof Foyda',
+      value: (ov?.netProfit || 0).toLocaleString(),
+      unit: "so'm",
+      icon: TrendingUp,
+      gradient: 'linear-gradient(135deg, #059669 0%, #10b981 100%)',
+      shadow: 'rgba(16, 185, 129, 0.4)',
+    },
+    {
+      label: 'Kassa (Naqd)',
+      value: (ov?.cashBalance || 0).toLocaleString(),
+      unit: "so'm",
       icon: Wallet,
       gradient: 'linear-gradient(135deg, #2980b9 0%, #56CCF2 100%)',
       shadow: 'rgba(41, 128, 185, 0.4)',
     },
     {
-      label: 'Hisob raqam (Bank)', value: (ov?.bankBalance || 0).toLocaleString(), unit: "so'm",
+      label: 'Hisob raqam (Bank)',
+      value: (ov?.bankBalance || 0).toLocaleString(),
+      unit: "so'm",
       icon: Building2,
       gradient: 'linear-gradient(135deg, #00b4db 0%, #0083b0 100%)',
       shadow: 'rgba(0, 180, 219, 0.4)',
@@ -160,6 +158,7 @@ export default function OwnerDashboard() {
   const totalAvailableDays = (ov?.totalRooms || 0) * daysWithData;
   const monthlyOccupancyRate = totalAvailableDays > 0 ? ((totalBandDays / totalAvailableDays) * 100).toFixed(1) : 0;
   const averagePrice = totalBandDays > 0 ? Math.round((ov?.totalIncome || 0) / totalBandDays) : 0;
+  const avgDailyRooms = daysWithData > 0 ? (totalBandDays / daysWithData).toFixed(1) : 0;
 
   return (
     <div className="space-y-6">
@@ -224,7 +223,7 @@ export default function OwnerDashboard() {
       </div>
 
       {/* KPI Cards — E-mehmon uslubi */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3 sm:gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
         {kpis.map((card, idx) => {
           const Icon = card.icon;
           return (
@@ -284,7 +283,7 @@ export default function OwnerDashboard() {
             <h3 className="text-lg font-bold text-slate-900 tracking-tight mb-4 flex items-center gap-2">
               <DollarSign size={20} className="text-primary-500" /> To'lov turlari bo'yicha tushum
             </h3>
-            <div className="h-64 w-full mt-4 flex items-center justify-center">
+            <div className="h-64 w-full mt-2 flex items-center justify-center">
               {(!data?.paymentStats || data.paymentStats.length === 0) ? (
                 <p className="text-slate-500 text-sm">Ma'lumot yo'q</p>
               ) : (
@@ -312,6 +311,92 @@ export default function OwnerDashboard() {
                 </ResponsiveContainer>
               )}
             </div>
+
+            {/* To'lov turlari bo'yicha har biri alohida qatorda */}
+            {data?.paymentStats && data.paymentStats.length > 0 && (
+              <div className="mt-4 pt-4 border-t border-slate-100 space-y-2.5">
+                {data.paymentStats.map((item, index) => {
+                  const palette = [
+                    { dot: '#10b981', bar: 'bg-emerald-500', bg: 'bg-emerald-50/60', border: 'border-emerald-200/60', text: 'text-emerald-700' },
+                    { dot: '#3b82f6', bar: 'bg-blue-500', bg: 'bg-blue-50/60', border: 'border-blue-200/60', text: 'text-blue-700' },
+                    { dot: '#8b5cf6', bar: 'bg-purple-500', bg: 'bg-purple-50/60', border: 'border-purple-200/60', text: 'text-purple-700' },
+                    { dot: '#f59e0b', bar: 'bg-amber-500', bg: 'bg-amber-50/60', border: 'border-amber-200/60', text: 'text-amber-700' }
+                  ][index % 4];
+                  const total = ov?.totalIncome || 1;
+                  const pct = total > 0 ? Number(((item.value / total) * 100).toFixed(1)) : 0;
+                  return (
+                    <div
+                      key={item.name}
+                      className={`p-2.5 rounded-xl border ${palette.border} ${palette.bg} transition-all hover:bg-white`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: palette.dot }} />
+                          <span className="text-xs font-bold text-slate-800">
+                            {item.name === 'Naqd' && '💵 '}
+                            {item.name === 'Terminal' && '💳 '}
+                            {item.name === 'QrCode' && '📱 '}
+                            {item.name === 'Karta/Karta' && '💳 '}
+                            {item.name === 'Karta/Karta' ? 'Kartadan kartaga' : item.name}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <p className="text-xs font-extrabold text-slate-900">
+                            {item.value.toLocaleString()} <span className="text-[10px] font-normal text-slate-500">so'm</span>
+                          </p>
+                          <span className={`text-[11px] font-extrabold px-1.5 py-0.5 rounded-md bg-white border border-slate-200/60 ${palette.text}`}>
+                            {pct}%
+                          </span>
+                        </div>
+                      </div>
+                      {/* Mini progress line */}
+                      <div className="w-full bg-slate-200/60 h-1.5 rounded-full mt-2 overflow-hidden">
+                        <div
+                          className={`h-full rounded-full ${palette.bar}`}
+                          style={{ width: `${Math.min(pct, 100)}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {/* Ichki tranzaksiya (Bank inkassatsiyasi: Naqd -> Bank) */}
+                {(ov?.inkassatsiyaTotal !== undefined) && (
+                  <div className="pt-2">
+                    <div className="p-2.5 rounded-xl border border-indigo-200/80 bg-gradient-to-r from-indigo-50/80 to-purple-50/50">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <div className="w-6 h-6 rounded-lg bg-indigo-600/10 text-indigo-700 flex items-center justify-center shrink-0">
+                            <ArrowRightLeft size={13} />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-xs font-bold text-slate-900 truncate">
+                                Bankka inkassatsiya
+                              </span>
+                              <span className="text-[10px] font-bold text-indigo-700 bg-indigo-100/80 px-1.5 py-0.5 rounded-md shrink-0 border border-indigo-200/60">
+                                Naqd ➔ Bank
+                              </span>
+                            </div>
+                            <p className="text-[10.5px] text-slate-500 mt-0.5 truncate">
+                              Resepshn kassasidan bank hisob raqamiga topshirilgan
+                            </p>
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <p className="text-xs font-extrabold text-indigo-900">
+                            {(ov?.inkassatsiyaTotal || 0).toLocaleString()} <span className="text-[10px] font-normal text-slate-500">so'm</span>
+                          </p>
+                          <span className="text-[10px] font-semibold text-indigo-600">
+                            Ichki o'tkazma
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Expenses by Category */}
@@ -342,8 +427,12 @@ export default function OwnerDashboard() {
             <h3 className="text-[17px] font-bold text-slate-800 tracking-tight">
               Mehmonxonaning bandligi
             </h3>
-            <p className="text-[13px] text-slate-500 font-medium mt-1">
-              Xonalar bo'yicha % nisbat .... <span className="text-emerald-600 font-semibold ml-1">({monthlyOccupancyRate}% oylik bandlik)</span> <span className="text-blue-600 font-semibold ml-2">(O'rtacha narx: {averagePrice.toLocaleString()} so'm)</span>
+            <p className="text-[13px] font-semibold mt-1 flex items-center justify-center gap-2 flex-wrap text-slate-600">
+              <span className="text-emerald-600">{monthlyOccupancyRate}% oylik bandlik</span>
+              <span className="text-slate-300 font-normal">•</span>
+              <span className="text-blue-600">O'rtacha narx: {averagePrice.toLocaleString()} so'm</span>
+              <span className="text-slate-300 font-normal">•</span>
+              <span className="text-purple-600">Sotilgan xonalar: {totalBandDays.toLocaleString()} ta <span className="text-purple-500/80 font-normal">[kuniga o'rtacha {avgDailyRooms} ta]</span></span>
             </p>
           </div>
           <div className="h-72 w-full mt-4">

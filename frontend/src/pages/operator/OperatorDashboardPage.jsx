@@ -25,6 +25,7 @@ import {
   Download, 
   Sparkles, 
   User, 
+  ChevronLeft,
   ChevronRight, 
   History, 
   SlidersHorizontal,
@@ -95,7 +96,7 @@ const getInitials = (name) => {
 
 const formatPhone = (phone) => {
   const cleaned = cleanText(phone, '');
-  if (!cleaned || cleaned === '+998') return '+998 (90) 123-45-67';
+  if (!cleaned || cleaned === '+998' || cleaned === '-') return "Raqam kiritilmagan";
   return cleaned;
 };
 
@@ -188,6 +189,8 @@ export default function OperatorDashboardPage() {
   // Selected Lead for amoCRM 2-Column Detail Modal
   const [activeLeadModal, setActiveLeadModal] = useState(null);
   const [newNoteText, setNewNoteText] = useState('');
+  const [revenueInput, setRevenueInput] = useState('');
+  const [isSavingRevenue, setIsSavingRevenue] = useState(false);
 
   // Fast Lead Creation Modal State
   const [showAddLeadModal, setShowAddLeadModal] = useState(false);
@@ -206,6 +209,86 @@ export default function OperatorDashboardPage() {
   // Drag & Drop State
   const [draggedLeadId, setDraggedLeadId] = useState(null);
   const [dragOverStage, setDragOverStage] = useState(null);
+
+  // Auto-scroll horizontal engine refs
+  const scrollContainerRef = useRef(null);
+  const autoScrollAnimRef = useRef(null);
+  const scrollSpeedRef = useRef(0);
+
+  const startAutoScroll = () => {
+    if (autoScrollAnimRef.current) return;
+    const step = () => {
+      if (scrollContainerRef.current && scrollSpeedRef.current !== 0) {
+        scrollContainerRef.current.scrollLeft += scrollSpeedRef.current;
+        autoScrollAnimRef.current = requestAnimationFrame(step);
+      } else {
+        stopAutoScroll();
+      }
+    };
+    autoScrollAnimRef.current = requestAnimationFrame(step);
+  };
+
+  const stopAutoScroll = () => {
+    if (autoScrollAnimRef.current) {
+      cancelAnimationFrame(autoScrollAnimRef.current);
+      autoScrollAnimRef.current = null;
+    }
+    scrollSpeedRef.current = 0;
+  };
+
+  const scrollBoard = (offset) => {
+    if (scrollContainerRef.current) {
+      scrollContainerRef.current.scrollBy({ left: offset, behavior: 'smooth' });
+    }
+  };
+
+  // Horizontal Auto-scroll when dragging leads towards screen edges
+  useEffect(() => {
+    if (!draggedLeadId) {
+      stopAutoScroll();
+      return;
+    }
+
+    const handleGlobalDragOver = (e) => {
+      if (!scrollContainerRef.current) return;
+      const container = scrollContainerRef.current;
+      const rect = container.getBoundingClientRect();
+      const x = e.clientX;
+      const edgeZone = 160;
+      const maxSpeed = 28;
+
+      if (x >= rect.right - edgeZone) {
+        const overflow = Math.max(0, x - rect.right);
+        const inside = Math.min(edgeZone, Math.max(0, x - (rect.right - edgeZone)));
+        const factor = Math.min(1.5, (inside + overflow) / edgeZone);
+        scrollSpeedRef.current = Math.round(Math.max(8, factor * maxSpeed));
+        startAutoScroll();
+      } else if (x <= rect.left + edgeZone) {
+        const overflow = Math.max(0, rect.left - x);
+        const inside = Math.min(edgeZone, Math.max(0, (rect.left + edgeZone) - x));
+        const factor = Math.min(1.5, (inside + overflow) / edgeZone);
+        scrollSpeedRef.current = -Math.round(Math.max(8, factor * maxSpeed));
+        startAutoScroll();
+      } else {
+        stopAutoScroll();
+      }
+    };
+
+    const handleGlobalDragEnd = () => {
+      stopAutoScroll();
+    };
+
+    window.addEventListener('dragover', handleGlobalDragOver);
+    window.addEventListener('dragend', handleGlobalDragEnd);
+    window.addEventListener('drop', handleGlobalDragEnd);
+
+    return () => {
+      window.removeEventListener('dragover', handleGlobalDragOver);
+      window.removeEventListener('dragend', handleGlobalDragEnd);
+      window.removeEventListener('drop', handleGlobalDragEnd);
+      stopAutoScroll();
+    };
+  }, [draggedLeadId]);
 
   // 10 BEAUTIFULLY TAILORED STAGES
   const stages = [
@@ -401,6 +484,7 @@ export default function OperatorDashboardPage() {
   const handleDrop = (e, stageKey) => {
     e.preventDefault();
     setDragOverStage(null);
+    stopAutoScroll();
     const leadId = e.dataTransfer.getData('text/plain') || draggedLeadId;
     if (leadId) {
       moveLeadStage(leadId, stageKey);
@@ -509,10 +593,61 @@ export default function OperatorDashboardPage() {
     }
   };
 
+  useEffect(() => {
+    if (activeLeadModal) {
+      const rev = activeLeadModal.revenue;
+      setRevenueInput(rev !== undefined && rev !== null && rev !== 0 ? String(rev) : '');
+    } else {
+      setRevenueInput('');
+    }
+  }, [activeLeadModal?.id, activeLeadModal?.dbId]);
+
+  const handleRevenueChange = (val) => {
+    const rawDigits = val.replace(/\D/g, '');
+    setRevenueInput(rawDigits);
+  };
+
+  const handleSaveRevenue = async () => {
+    if (!activeLeadModal || isSavingRevenue) return;
+    const numRevenue = parseFloat(revenueInput) || 0;
+    if (Number(activeLeadModal.revenue || 0) === numRevenue) return;
+
+    setIsSavingRevenue(true);
+    const newTimelineItem = {
+      id: Date.now(),
+      type: 'status',
+      text: `Taxminiy summa belgilandi: ${numRevenue.toLocaleString()} so'm`,
+      time: 'Hozir'
+    };
+
+    const updatedTimeline = [newTimelineItem, ...(activeLeadModal.timeline || [])];
+    const updatedLead = {
+      ...activeLeadModal,
+      revenue: numRevenue,
+      timeline: updatedTimeline
+    };
+
+    setActiveLeadModal(updatedLead);
+    setLeads(prev => prev.map(l => (l.id === activeLeadModal.id || l.dbId === activeLeadModal.dbId) ? updatedLead : l));
+
+    try {
+      const dbId = activeLeadModal.dbId || activeLeadModal.id;
+      const cleanId = String(dbId).replace('Lead #', '');
+      await api.patch(`/leads/${cleanId}`, { revenue: numRevenue });
+      if (typeof fetchStats === 'function') fetchStats();
+      toast.success(`Taxminiy summa saqlandi: ${numRevenue.toLocaleString()} so'm`);
+    } catch (err) {
+      console.error('Error saving revenue:', err);
+      toast.error("Summani saqlashda xatolik yuz berdi");
+    } finally {
+      setIsSavingRevenue(false);
+    }
+  };
+
   const handleCreateLead = async (e) => {
     e.preventDefault();
-    if (!newLeadForm.name || !newLeadForm.phone) {
-      toast.error("Ism va telefon raqami majburiy!");
+    if (!newLeadForm.name) {
+      toast.error("Mijoz ismi kiritilishi shart!");
       return;
     }
 
@@ -824,21 +959,49 @@ export default function OperatorDashboardPage() {
                 </div>
               </div>
 
-              {/* Search input */}
-              <div className="relative w-full sm:w-80">
-                <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  placeholder="Lidlarni qidirish (ism, telefon)..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full bg-slate-50/90 border border-slate-200 rounded-xl pl-10 pr-3.5 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-blue-500 focus:bg-white transition-all shadow-2xs font-medium"
-                />
+              {/* Search input & Quick scroll buttons */}
+              <div className="flex items-center gap-2 w-full sm:w-auto">
+                <div className="flex items-center gap-1 bg-white border border-slate-200 p-0.5 rounded-xl shadow-2xs">
+                  <button
+                    type="button"
+                    onClick={() => scrollBoard(-450)}
+                    className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-all"
+                    title="Chapga surish"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => scrollBoard(450)}
+                    className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-all"
+                    title="O'ngga surish"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="relative w-full sm:w-80">
+                  <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    placeholder="Lidlarni qidirish (ism, telefon)..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="w-full bg-slate-50/90 border border-slate-200 rounded-xl pl-10 pr-3.5 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-blue-500 focus:bg-white transition-all shadow-2xs font-medium"
+                  />
+                </div>
               </div>
             </div>
 
             {/* KANBAN BOARD SCROLL CONTAINER */}
-            <div className="w-full overflow-x-auto custom-scrollbar bg-[#e9eef3] rounded-3xl border border-slate-300/80 p-3.5 shadow-inner">
+            <div 
+              ref={scrollContainerRef}
+              onDragOver={(e) => {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'move';
+              }}
+              className="w-full overflow-x-auto custom-scrollbar bg-[#e9eef3] rounded-3xl border border-slate-300/80 p-3.5 shadow-inner"
+            >
               <div className="flex gap-3.5 items-start min-w-max pb-2">
                 {stages.map((stage) => {
                   const { count, sum } = getStageTotal(stage.key);
@@ -906,7 +1069,7 @@ export default function OperatorDashboardPage() {
                                 key={lead.id || lead.dbId}
                                 draggable={true}
                                 onDragStart={(e) => handleDragStart(e, lead.id || lead.dbId)}
-                                onDragEnd={() => { setDraggedLeadId(null); setDragOverStage(null); }}
+                                onDragEnd={() => { setDraggedLeadId(null); setDragOverStage(null); stopAutoScroll(); }}
                                 onClick={() => setActiveLeadModal(lead)}
                                 className={`bg-white hover:bg-slate-50/90 border rounded-2xl p-3.5 shadow-xs hover:shadow-md cursor-grab active:cursor-grabbing transition-all space-y-2.5 group relative ${
                                   isBeingDragged 
@@ -1237,9 +1400,41 @@ export default function OperatorDashboardPage() {
                     <span className="font-bold text-slate-800">{cleanText(activeLeadModal.region, 'Toshkent')}</span>
                   </div>
 
-                  <div className="flex justify-between py-2 font-semibold">
+                  <div className="flex items-center justify-between py-2 font-semibold">
                     <span className="text-slate-500">Taxminiy Summa:</span>
-                    <span className="font-extrabold text-emerald-600">{Number(activeLeadModal.revenue || 0).toLocaleString()} so'm</span>
+                    <div className="flex items-center gap-1.5">
+                      <div className="relative flex items-center">
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          value={revenueInput ? Number(revenueInput).toLocaleString() : ''}
+                          onChange={(e) => handleRevenueChange(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleSaveRevenue();
+                            }
+                          }}
+                          onBlur={handleSaveRevenue}
+                          placeholder="0"
+                          className="w-36 px-2.5 py-1 text-right font-extrabold text-emerald-600 bg-emerald-50/70 hover:bg-emerald-50 focus:bg-white border border-emerald-300 focus:border-emerald-500 rounded-xl text-xs focus:outline-none transition-all shadow-2xs"
+                        />
+                        <span className="ml-1 text-xs font-bold text-slate-500">so'm</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleSaveRevenue}
+                        disabled={isSavingRevenue || Number(revenueInput || 0) === Number(activeLeadModal.revenue || 0)}
+                        className="p-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-30 text-white rounded-lg transition-all shadow-2xs cursor-pointer disabled:cursor-not-allowed"
+                        title="Summani saqlash"
+                      >
+                        {isSavingRevenue ? (
+                          <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Check className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    </div>
                   </div>
                 </div>
 
@@ -1326,10 +1521,9 @@ export default function OperatorDashboardPage() {
               </div>
 
               <div>
-                <label className="text-slate-700 font-bold">Telefon Raqami *</label>
+                <label className="text-slate-700 font-bold">Telefon Raqami <span className="text-slate-400 font-normal">(ixtiyoriy)</span></label>
                 <input
                   type="text"
-                  required
                   placeholder="+998 90 123 45 67"
                   value={newLeadForm.phone}
                   onChange={(e) => setNewLeadForm({ ...newLeadForm, phone: e.target.value })}

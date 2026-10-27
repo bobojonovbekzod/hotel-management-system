@@ -23,6 +23,8 @@ import {
   AlertCircle
 } from 'lucide-react';
 import { formatNumberInput, parseNumberInput } from '../../lib/formatters';
+import { matchesSearch } from '../../utils/transliterate';
+
 
 
 const statusBadge = {
@@ -169,22 +171,28 @@ export default function AdminBookingsPage() {
   // Real-time search filter
   const filteredBookings = bookings.filter(b => {
     if (!searchQuery.trim()) return true;
-    const q = searchQuery.toLowerCase().trim();
-    const primaryName = `${b.primaryGuest?.firstName || ''} ${b.primaryGuest?.lastName || ''}`.toLowerCase();
-    const phone = (b.primaryGuest?.phone || '').toLowerCase();
-    const passport = (b.primaryGuest?.passportNumber || '').toLowerCase();
-    const roomNum = (b.room?.roomNumber || '').toString().toLowerCase();
-    const branchName = (b.branch?.name || '').toLowerCase();
+    const q = searchQuery.trim();
+    const primaryName = `${b.primaryGuest?.firstName || ''} ${b.primaryGuest?.lastName || ''}`;
+    const phone = b.primaryGuest?.phone || '';
+    const passport = b.primaryGuest?.passportNumber || '';
+    const roomNum = (b.room?.roomNumber || '').toString();
+    const branchName = b.branch?.name || '';
 
     // Also search in additional guests
     const addGuestsMatch = b.additionalGuests?.some(ag => 
-      `${ag.guest?.firstName || ''} ${ag.guest?.lastName || ''}`.toLowerCase().includes(q) ||
-      (ag.guest?.passportNumber || '').toLowerCase().includes(q) ||
-      (ag.guest?.phone || '').toLowerCase().includes(q)
+      matchesSearch(`${ag.guest?.firstName || ''} ${ag.guest?.lastName || ''}`, q) ||
+      matchesSearch(ag.guest?.passportNumber || '', q) ||
+      matchesSearch(ag.guest?.phone || '', q)
     );
 
-    return primaryName.includes(q) || phone.includes(q) || passport.includes(q) || roomNum.includes(q) || branchName.includes(q) || addGuestsMatch;
+    return matchesSearch(primaryName, q) || 
+      matchesSearch(phone, q) || 
+      matchesSearch(passport, q) || 
+      matchesSearch(roomNum, q) || 
+      matchesSearch(branchName, q) || 
+      addGuestsMatch;
   });
+
 
   return (
     <div className="space-y-6">

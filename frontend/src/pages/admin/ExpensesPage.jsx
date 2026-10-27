@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
+
 import toast from 'react-hot-toast';
 import api from '../../lib/api';
 import { useAuth } from '../../contexts/AuthContext';
@@ -24,8 +25,21 @@ import {
   ShieldCheck,
   CreditCard,
   Receipt,
-  Pencil
-, Loader2 } from 'lucide-react';
+  Pencil,
+  Landmark,
+  Loader2,
+  TrendingUp,
+  Target,
+  Users,
+  DollarSign,
+  Megaphone,
+  BarChart3,
+  Sparkles,
+  RefreshCw,
+  ChevronDown,
+  ChevronRight,
+  Check,
+  Trash2 } from 'lucide-react';
 
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from 'recharts';
 import { formatNumberInput, parseNumberInput } from '../../lib/formatters';
@@ -42,7 +56,11 @@ const CATEGORY_COLORS = [
   '#64748b'  // slate-500
 ];
 
+const BRANCH_ONLY_KEYWORDS = ['oziq', 'tozalik', 'telekom', 'remont', 'pastel', 'kunlik', 'nonushta', 'gigenik', 'gigiyena', 'inkassatsiya'];
+const COMPANY_ONLY_KEYWORDS = ['soliq', 'solig', 'inps', 'marketing', 'reklama', 'bosh ofis', 'it va server', 'server'];
+
 export default function ExpensesPage() {
+
   const { user } = useAuth();
   const [expenses, setExpenses] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -62,8 +80,20 @@ export default function ExpensesPage() {
 
   // Company Expenses State (UI Phase)
   const [companyExpenses, setCompanyExpenses] = useState([]);
-  const [companyStartDate, setCompanyStartDate] = useState(todayStr);
-  const [companyEndDate, setCompanyEndDate] = useState(todayStr);
+  const [companyPreset, setCompanyPreset] = useState('all');
+  const [companyStartDate, setCompanyStartDate] = useState('');
+  const [companyEndDate, setCompanyEndDate] = useState('');
+  const [companyBranchFilter, setCompanyBranchFilter] = useState('all');
+  const [companyCategoryFilter, setCompanyCategoryFilter] = useState('all');
+
+  // Marketing ROI State
+  const [marketingRoiData, setMarketingRoiData] = useState(null);
+  const [loadingRoi, setLoadingRoi] = useState(false);
+  const [roiStartDate, setRoiStartDate] = useState(() => {
+    const d = new Date();
+    return format(new Date(d.getFullYear(), d.getMonth(), 1), 'yyyy-MM-dd');
+  });
+  const [roiEndDate, setRoiEndDate] = useState(todayStr);
 
   // Admin uchun default Bugungi sana; Owner uchun default bo'sh (2-bosqichli)
   const [startDate, setStartDate] = useState(isOwner ? '' : todayStr);
@@ -87,10 +117,83 @@ export default function ExpensesPage() {
   });
   const [submitting, setSubmitting] = useState(false);
 
+  // Custom Category Tree Dropdown State
+  const [categoryDropdownOpen, setCategoryDropdownOpen] = useState(false);
+  const [taxTreeOpen, setTaxTreeOpen] = useState(false);
+  const categoryDropdownRef = useRef(null);
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (categoryDropdownRef.current && !categoryDropdownRef.current.contains(e.target)) {
+        setCategoryDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const isTaxCategory = (name) => {
+    const lower = (name || '').toLowerCase();
+    return lower.includes('soliq') || lower.includes('solig') || lower.includes('inps');
+  };
+
+  // Modal oynada ko'rsatiladigan turkumlar (Filial va Kompaniya alohida!)
+  const modalCategories = useMemo(() => {
+    if (activeTab === 'company' || activeTab === 'marketing_roi') {
+      // Boshqaruv Kompaniyasida: Faqat kompaniyaga tegishli turkumlar (Filial operatsion turkumlari chiqarilmaydi!)
+      return categories.filter(c => {
+        const lower = c.name.toLowerCase();
+        return !BRANCH_ONLY_KEYWORDS.some(kw => lower.includes(kw));
+      });
+    } else {
+      // Filiallar xarajatlarida: Soliq, marketing va bosh ofis turkumlari chiqarilmaydi!
+      return categories.filter(c => {
+        const lower = c.name.toLowerCase();
+        return !COMPANY_ONLY_KEYWORDS.some(kw => lower.includes(kw));
+      });
+    }
+  }, [categories, activeTab]);
+
+  // Soliq xarajatlarini alohida tree guruhga ajratish
+  const { regularCategories, taxCategories } = useMemo(() => {
+    const regular = [];
+    const tax = [];
+    modalCategories.forEach(c => {
+      if (isTaxCategory(c.name)) {
+        tax.push(c);
+      } else {
+        regular.push(c);
+      }
+    });
+    return { regularCategories: regular, taxCategories: tax };
+  }, [modalCategories]);
+
+  const selectedCategoryObj = useMemo(() => {
+    return categories.find(c => String(c.id) === String(form.categoryId));
+  }, [categories, form.categoryId]);
+
+  const selectedCategoryDisplayName = useMemo(() => {
+    if (!selectedCategoryObj) return null;
+    if (isTaxCategory(selectedCategoryObj.name)) {
+      return `Soliq xarajatlari → ${selectedCategoryObj.name}`;
+    }
+    return selectedCategoryObj.name;
+  }, [selectedCategoryObj]);
+
+  // Filial xarajatlari sahifasidagi kategoriya filtri (Soliq va Marketing u yerda ko'rinmaydi)
+  const branchFilterCategories = useMemo(() => {
+    return categories.filter(c => {
+      const lower = c.name.toLowerCase();
+      return !COMPANY_ONLY_KEYWORDS.some(kw => lower.includes(kw));
+    });
+  }, [categories]);
+
   const handleOpenAdd = () => {
     setEditingExpense(null);
+    setCategoryDropdownOpen(false);
+    setTaxTreeOpen(false);
     setForm({
-      categoryId: categories.length > 0 ? categories[0].id : '',
+      categoryId: '',
       branchId: selectedBranch && selectedBranch !== 'all' ? selectedBranch : '',
       paymentSource: 'cash',
       amount: '',
@@ -100,12 +203,66 @@ export default function ExpensesPage() {
     setShowForm(true);
   };
 
+  const handleOpenAddMarketing = () => {
+    setEditingExpense(null);
+    setCategoryDropdownOpen(false);
+    setTaxTreeOpen(false);
+    const marketingCat = categories.find(c => 
+      c.name.toLowerCase().includes('marketing') || c.name.toLowerCase().includes('reklama')
+    );
+    setForm({
+      categoryId: marketingCat ? marketingCat.id : '',
+      branchId: 'company',
+      paymentSource: 'bank',
+      amount: '',
+      description: 'Meta Ads target xarajati',
+      expenseDate: todayStr
+    });
+    setShowForm(true);
+  };
+
+  const handleOpenAddCompany = () => {
+    setEditingExpense(null);
+    setCategoryDropdownOpen(false);
+    setTaxTreeOpen(false);
+    setForm({
+      categoryId: '',
+      branchId: 'company',
+      paymentSource: 'bank',
+      amount: '',
+      description: '',
+      expenseDate: todayStr
+    });
+    setShowForm(true);
+  };
+
+
+  const handleSetRoiPreset = (preset) => {
+    const now = new Date();
+    if (preset === 'thisMonth') {
+      setRoiStartDate(format(new Date(now.getFullYear(), now.getMonth(), 1), 'yyyy-MM-dd'));
+      setRoiEndDate(todayStr);
+    } else if (preset === 'lastMonth') {
+      const firstDayPrevMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+      const lastDayPrevMonth = new Date(now.getFullYear(), now.getMonth(), 0);
+      setRoiStartDate(format(firstDayPrevMonth, 'yyyy-MM-dd'));
+      setRoiEndDate(format(lastDayPrevMonth, 'yyyy-MM-dd'));
+    } else if (preset === 'last30Days') {
+      const d = new Date();
+      d.setDate(d.getDate() - 30);
+      setRoiStartDate(format(d, 'yyyy-MM-dd'));
+      setRoiEndDate(todayStr);
+    }
+  };
+
   const handleOpenEdit = (expense) => {
     setEditingExpense(expense);
+    setCategoryDropdownOpen(false);
+    setTaxTreeOpen(Boolean(expense.category?.name && isTaxCategory(expense.category.name)));
     const expDate = expense.expenseDate ? new Date(expense.expenseDate).toISOString().split('T')[0] : todayStr;
     setForm({
       categoryId: expense.categoryId || '',
-      branchId: expense.branchId ? String(expense.branchId) : '',
+      branchId: expense.branchId ? String(expense.branchId) : (expense.isCompanyExpense ? 'company' : ''),
       paymentSource: expense.paymentSource || 'cash',
       amount: String(expense.amount || ''),
       description: expense.description || '',
@@ -114,27 +271,88 @@ export default function ExpensesPage() {
     setShowForm(true);
   };
 
-
   useEffect(() => {
     fetchInitialData();
   }, []);
+
+  const handleSetCompanyPreset = (preset) => {
+    setCompanyPreset(preset);
+    const now = new Date();
+    if (preset === 'today') {
+      setCompanyStartDate(todayStr);
+      setCompanyEndDate(todayStr);
+    } else if (preset === 'thisMonth') {
+      setCompanyStartDate(format(new Date(now.getFullYear(), now.getMonth(), 1), 'yyyy-MM-dd'));
+      setCompanyEndDate(todayStr);
+    } else if (preset === 'lastMonth') {
+      const firstDayPrevMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+      const lastDayPrevMonth = new Date(now.getFullYear(), now.getMonth(), 0);
+      setCompanyStartDate(format(firstDayPrevMonth, 'yyyy-MM-dd'));
+      setCompanyEndDate(format(lastDayPrevMonth, 'yyyy-MM-dd'));
+    } else if (preset === 'all') {
+      setCompanyStartDate('');
+      setCompanyEndDate('');
+    }
+  };
+
+  const handleDeleteCompanyExpense = async (id) => {
+    if (!window.confirm('Haqiqatan ham bu kompaniya xarajatini o\'chirmoqchimisiz?')) return;
+    try {
+      await api.delete(`/expenses/${id}`);
+      toast.success('Xarajat o\'chirildi');
+      fetchCompanyExpenses();
+    } catch (err) {
+      toast.error('O\'chirishda xatolik yuz berdi');
+    }
+  };
 
   useEffect(() => {
     if (isOwner && activeTab === 'company') {
       fetchCompanyExpenses();
     }
-  }, [activeTab, companyStartDate, companyEndDate]);
+  }, [activeTab, companyStartDate, companyEndDate, companyBranchFilter, companyCategoryFilter]);
+
+  useEffect(() => {
+    if (isOwner && activeTab === 'marketing_roi') {
+      fetchMarketingRoi();
+    }
+  }, [activeTab, roiStartDate, roiEndDate]);
+
+  const fetchMarketingRoi = async () => {
+    try {
+      setLoadingRoi(true);
+      const res = await api.get('/expenses/marketing-roi', {
+        params: {
+          startDate: roiStartDate,
+          endDate: roiEndDate
+        }
+      });
+      if (res.data?.success) {
+        setMarketingRoiData(res.data.data);
+      }
+    } catch (err) {
+      console.error('Error fetching marketing ROI:', err);
+      toast.error('Marketing ROI ma\'lumotlarini yuklashda xatolik');
+    } finally {
+      setLoadingRoi(false);
+    }
+  };
 
   const fetchCompanyExpenses = async () => {
     try {
       setLoading(true);
-      const res = await api.get('/expenses', {
-        params: {
-          isCompanyExpense: 'true',
-          startDate: companyStartDate,
-          endDate: companyEndDate
-        }
-      });
+      const params = {
+        isCompanyExpense: 'true'
+      };
+      if (companyStartDate) params.startDate = companyStartDate;
+      if (companyEndDate) params.endDate = companyEndDate;
+      if (companyBranchFilter && companyBranchFilter !== 'all') {
+        params.branchId = companyBranchFilter;
+      }
+      if (companyCategoryFilter && companyCategoryFilter !== 'all') {
+        params.categoryId = companyCategoryFilter;
+      }
+      const res = await api.get('/expenses', { params });
       if (res.data?.success) {
         setCompanyExpenses(res.data.data || []);
       }
@@ -203,8 +421,10 @@ export default function ExpensesPage() {
         startDate: startDate,
         endDate: endDate,
         branchId: selectedBranch !== 'all' ? selectedBranch : undefined,
-        categoryId: selectedCategory !== 'all' ? selectedCategory : undefined
+        categoryId: selectedCategory !== 'all' ? selectedCategory : undefined,
+        isCompanyExpense: 'false'
       };
+
 
       const res = await api.get('/expenses', { params });
       if (res.data?.success) {
@@ -238,14 +458,19 @@ export default function ExpensesPage() {
     }
     setSubmitting(true);
     try {
+      const isComp = isOwner && (form.branchId === 'company' || activeTab === 'company' || activeTab === 'marketing_roi');
+      const targetBranchId = (form.branchId && form.branchId !== 'company')
+        ? parseInt(form.branchId)
+        : (user?.branchId || null);
+
       const payload = {
         categoryId: form.categoryId,
         amount: parsedAmount,
         description: form.description,
         expenseDate: form.expenseDate,
-        branchId: isOwner && form.branchId ? parseInt(form.branchId) : undefined,
-        shiftId: activeShift?.id,
-        isCompanyExpense: activeTab === 'company',
+        branchId: targetBranchId,
+        shiftId: isComp ? null : activeShift?.id,
+        isCompanyExpense: isComp,
         paymentSource: form.paymentSource || 'cash'
       };
 
@@ -270,6 +495,9 @@ export default function ExpensesPage() {
       }
       if (isOwner && activeTab === 'company') {
         fetchCompanyExpenses();
+      }
+      if (isOwner && activeTab === 'marketing_roi') {
+        fetchMarketingRoi();
       }
     } catch (err) {
       toast.error(err.response?.data?.message || 'Xato yuz berdi');
@@ -310,10 +538,14 @@ export default function ExpensesPage() {
     return sortOrder === 'desc' ? dateB - dateA : dateA - dateB;
   });
 
-  const totalAmount = sortedExpenses.reduce((sum, e) => sum + (e.amount || 0), 0);
+  const operationalExpenses = sortedExpenses.filter(e => !e.category?.name?.toLowerCase().includes('inkassatsiya'));
+  const inkassatsiyaExpensesList = sortedExpenses.filter(e => e.category?.name?.toLowerCase().includes('inkassatsiya'));
+  const totalAmount = operationalExpenses.reduce((sum, e) => sum + (e.amount || 0), 0);
+  const totalInkassatsiya = inkassatsiyaExpensesList.reduce((sum, e) => sum + (e.amount || 0), 0);
 
   // Sorted categories by amount descending
   const sortedCategories = Object.entries(categoryBreakdown)
+    .filter(([name]) => !name.toLowerCase().includes('inkassatsiya'))
     .map(([name, amount], idx) => ({
       name,
       amount,
@@ -362,20 +594,33 @@ export default function ExpensesPage() {
         </div>
 
         <button 
-          onClick={() => setShowForm(true)} 
+          onClick={() => {
+            if (activeTab === 'marketing_roi') {
+              handleOpenAddMarketing();
+            } else if (activeTab === 'company') {
+              handleOpenAddCompany();
+            } else {
+              handleOpenAdd();
+            }
+          }} 
           className="btn-primary flex items-center gap-2 text-sm shadow-xs"
         >
-          <Plus size={16} /> Xarajat qo'shish
+          <Plus size={16} /> 
+          {activeTab === 'marketing_roi' 
+            ? "Marketing xarajati qo'shish" 
+            : activeTab === 'company' 
+            ? "Kompaniya xarajati qo'shish" 
+            : "Xarajat qo'shish"}
         </button>
       </div>
 
       {/* Single Parent Div - Minimalist Text-Only Tabs */}
       {isOwner && (
-        <div className="flex items-center gap-6 border-b border-slate-200/80 pb-1 text-sm font-semibold">
+        <div className="flex items-center gap-6 border-b border-slate-200/80 pb-1 text-sm font-semibold overflow-x-auto">
           <button
             type="button"
             onClick={() => setActiveTab('branch')}
-            className={`flex items-center gap-2 pb-2.5 transition-colors relative ${
+            className={`flex items-center gap-2 pb-2.5 transition-colors relative whitespace-nowrap ${
               activeTab === 'branch'
                 ? 'text-rose-600 font-bold border-b-2 border-rose-600 -mb-[5px]'
                 : 'text-slate-400 hover:text-slate-700 font-medium'
@@ -388,7 +633,7 @@ export default function ExpensesPage() {
           <button
             type="button"
             onClick={() => setActiveTab('company')}
-            className={`flex items-center gap-2 pb-2.5 transition-colors relative ${
+            className={`flex items-center gap-2 pb-2.5 transition-colors relative whitespace-nowrap ${
               activeTab === 'company'
                 ? 'text-indigo-600 font-bold border-b-2 border-indigo-600 -mb-[5px]'
                 : 'text-slate-400 hover:text-slate-700 font-medium'
@@ -396,6 +641,22 @@ export default function ExpensesPage() {
           >
             <Briefcase size={17} />
             <span>Boshqaruv kompaniyasi xarajatlari</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('marketing_roi')}
+            className={`flex items-center gap-2 pb-2.5 transition-colors relative whitespace-nowrap ${
+              activeTab === 'marketing_roi'
+                ? 'text-emerald-600 font-bold border-b-2 border-emerald-600 -mb-[5px]'
+                : 'text-slate-400 hover:text-slate-700 font-medium'
+            }`}
+          >
+            <TrendingUp size={17} />
+            <span>Marketing samaradorligi (ROI)</span>
+            <span className="text-[10px] bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded-full font-bold">
+              Yangi
+            </span>
           </button>
         </div>
       )}
@@ -489,9 +750,15 @@ export default function ExpensesPage() {
               onChange={(e) => setSelectedCategory(e.target.value)}
             >
               <option value="all">Barchasi</option>
-              {categories.map(c => (
-                <option key={c.id} value={c.id.toString()}>{c.name}</option>
-              ))}
+              {branchFilterCategories.map(c => {
+                const isInk = c.name.toLowerCase().includes('inkassatsiya');
+                return (
+                  <option key={c.id} value={c.id.toString()}>
+                    {isInk ? `${c.name} (Bankka topshirish)` : c.name}
+                  </option>
+                );
+              })}
+
             </select>
           </div>
 
@@ -522,10 +789,10 @@ export default function ExpensesPage() {
       ) : (
         <div className="space-y-6">
           {/* IXCHAM UMUMIY STATISTIKA QATORI */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className={`grid grid-cols-1 sm:grid-cols-2 ${totalInkassatsiya > 0 ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} gap-3`}>
             <div className="card p-3.5 bg-gradient-to-br from-rose-500/10 to-rose-500/5 border border-rose-200/60 flex items-center justify-between">
               <div>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Jami Xarajat</p>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Operatsion Xarajat</p>
                 <p className="text-xl font-bold text-rose-600 mt-0.5">
                   -{totalAmount.toLocaleString()} <span className="text-xs font-normal text-slate-500">so'm</span>
                 </p>
@@ -534,6 +801,21 @@ export default function ExpensesPage() {
                 <TrendingDown size={20} />
               </div>
             </div>
+
+            {totalInkassatsiya > 0 && (
+              <div className="card p-3.5 bg-gradient-to-br from-emerald-500/15 via-emerald-500/10 to-teal-500/5 border border-emerald-300/80 flex items-center justify-between">
+                <div>
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-800">Bankka Inkassatsiya</p>
+                  <p className="text-xl font-bold text-emerald-700 mt-0.5">
+                    +{totalInkassatsiya.toLocaleString()} <span className="text-xs font-normal text-emerald-600">so'm</span>
+                  </p>
+                  <p className="text-[10px] text-emerald-600 font-medium">({inkassatsiyaExpensesList.length} ta operatsiya)</p>
+                </div>
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-700 flex items-center justify-center font-bold">
+                  <Landmark size={20} />
+                </div>
+              </div>
+            )}
 
             <div className="card p-3.5 bg-white border border-slate-200 flex items-center justify-between">
               <div>
@@ -651,6 +933,32 @@ export default function ExpensesPage() {
                       </div>
                     </div>
                   ))}
+
+                  {totalInkassatsiya > 0 && (
+                    <div className="p-2.5 rounded-xl bg-emerald-50/90 hover:bg-emerald-100/90 transition-colors border border-emerald-300 group">
+                      <div className="flex items-center justify-between mb-1">
+                        <div className="flex items-center gap-2">
+                          <span className="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold bg-emerald-200 text-emerald-800">
+                            🏛️
+                          </span>
+                          <span className="text-xs font-bold text-emerald-950">
+                            Ichki transfer (Bank inkassatsiyasi)
+                          </span>
+                          <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-1.5 py-0.5 rounded border border-emerald-200">
+                            Bank hisobiga
+                          </span>
+                        </div>
+                        <div className="text-right flex items-center gap-2">
+                          <span className="text-xs font-extrabold text-emerald-700">
+                            +{totalInkassatsiya.toLocaleString()} so'm
+                          </span>
+                        </div>
+                      </div>
+                      <p className="text-[11px] text-emerald-700 pl-7">
+                        Filial naqd kassasidan bankka topshirilgan ({inkassatsiyaExpensesList.length} ta operatsiya, operatsion xarajat hisoblanmaydi)
+                      </p>
+                    </div>
+                  )}
                 </div>
 
               </div>
@@ -694,72 +1002,125 @@ export default function ExpensesPage() {
                   </thead>
 
                   <tbody>
-                    {sortedExpenses.map((expense) => (
-                      <tr key={expense.id} className="table-row">
-                        {/* Smena Sanasi va Turi */}
-                        <td className="table-td font-medium text-slate-900 whitespace-nowrap">
-                          <div className="space-y-1">
-                            <div className="font-bold text-slate-900">
-                              {expense.formattedShiftDate || (expense.effectiveDate ? format(new Date(expense.effectiveDate), 'dd.MM.yyyy') : '—')}
+                    {sortedExpenses.map((expense) => {
+                      const isInkassatsiya = expense.category?.name?.toLowerCase().includes('inkassatsiya') || expense.category?.name?.toLowerCase().includes('transfer');
+
+                      return (
+                        <tr 
+                          key={expense.id} 
+                          className={`table-row transition-colors ${
+                            isInkassatsiya 
+                              ? 'bg-emerald-100/80 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 border-l-4 border-l-emerald-600' 
+                              : ''
+                          }`}
+                        >
+                          {/* Smena Sanasi va Turi */}
+                          <td className="table-td font-medium text-slate-900 whitespace-nowrap">
+                            <div className="space-y-1">
+                              <div className={`font-bold ${isInkassatsiya ? 'text-emerald-950 dark:text-emerald-200' : 'text-slate-900'}`}>
+                                {expense.formattedShiftDate || (expense.effectiveDate ? format(new Date(expense.effectiveDate), 'dd.MM.yyyy') : '—')}
+                              </div>
+                              {expense.shiftType === 'night' ? (
+                                <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 font-bold text-[11px] border border-indigo-200 flex items-center gap-1 w-fit">
+                                  <Moon size={11} className="text-indigo-600" /> Tungi smena
+                                </span>
+                              ) : expense.shiftType === 'morning' ? (
+                                <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 font-bold text-[11px] border border-amber-200 flex items-center gap-1 w-fit">
+                                  <Sun size={11} className="text-amber-600" /> Kunduzgi smena
+                                </span>
+                              ) : expense.shiftType === 'daily' ? (
+                                <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 font-bold text-[11px] border border-emerald-200 flex items-center gap-1 w-fit">
+                                  <Clock size={11} className="text-emerald-600" /> Sutkalik smena
+                                </span>
+                              ) : (
+                                <span className={`px-2 py-0.5 rounded-md font-medium text-[11px] ${
+                                  isInkassatsiya ? 'bg-emerald-200/80 text-emerald-800' : 'bg-slate-100 text-slate-600'
+                                }`}>
+                                  {isInkassatsiya ? 'Bank inkassatsiyasi' : "To'g'ridan-to'g'ri"}
+                                </span>
+                              )}
                             </div>
-                            {expense.shiftType === 'night' ? (
-                              <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 font-bold text-[11px] border border-indigo-200 flex items-center gap-1 w-fit">
-                                <Moon size={11} className="text-indigo-600" /> Tungi smena
+                          </td>
+
+                          {/* Filial */}
+                          {isOwner && (
+                            <td className="table-td whitespace-nowrap">
+                              <span className={`px-2.5 py-1 rounded-md font-bold text-xs border ${
+                                expense.isCompanyExpense || !expense.branchId
+                                  ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                                  : 'bg-blue-50 text-blue-700 border-blue-200'
+                              }`}>
+                                {expense.isCompanyExpense || !expense.branchId 
+                                  ? '🏢 Boshqaruv Kompaniyasi' 
+                                  : (expense.branch?.name || 'Asosiy')}
                               </span>
-                            ) : expense.shiftType === 'morning' ? (
-                              <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 font-bold text-[11px] border border-amber-200 flex items-center gap-1 w-fit">
-                                <Sun size={11} className="text-amber-600" /> Kunduzgi smena
-                              </span>
-                            ) : expense.shiftType === 'daily' ? (
-                              <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 font-bold text-[11px] border border-emerald-200 flex items-center gap-1 w-fit">
-                                <Clock size={11} className="text-emerald-600" /> Sutkalik smena
+                            </td>
+                          )}
+
+                          {/* Admin / Direktor */}
+                          <td className={`table-td font-bold whitespace-nowrap ${
+                            isInkassatsiya ? 'text-emerald-900 dark:text-emerald-200' : 'text-slate-700'
+                          }`}>
+                            {expense.admin?.name || '—'}
+                          </td>
+
+                          {/* Kategoriya */}
+                          <td className="table-td whitespace-nowrap">
+                            {isInkassatsiya ? (
+                              <span className="px-2.5 py-1 rounded-md bg-emerald-200/90 text-emerald-900 dark:bg-emerald-900/70 dark:text-emerald-200 font-bold text-xs border border-emerald-400 flex items-center gap-1.5 w-fit">
+                                <Landmark size={13} className="text-emerald-700 dark:text-emerald-400 shrink-0" />
+                                {expense.category?.name}
                               </span>
                             ) : (
-                              <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 font-medium text-[11px]">
-                                To'g'ridan-to'g'ri
+                              <span className="px-2 py-0.5 rounded-md bg-purple-50 text-purple-700 font-semibold text-xs border border-purple-200">
+                                {expense.category?.name || 'Boshqa'}
                               </span>
                             )}
-                          </div>
-                        </td>
-
-                        {/* Filial */}
-                        {isOwner && (
-                          <td className="table-td whitespace-nowrap">
-                            <span className="px-2.5 py-1 rounded-md bg-blue-50 text-blue-700 font-bold text-xs border border-blue-200">
-                              {expense.branch?.name || 'Asosiy'}
-                            </span>
                           </td>
-                        )}
 
-                        {/* Admin */}
-                        <td className="table-td text-slate-700 font-bold whitespace-nowrap">
-                          {expense.admin?.name || '—'}
-                        </td>
+                          {/* Tavsif */}
+                          <td className={`table-td ${isInkassatsiya ? 'text-emerald-950 dark:text-emerald-100 font-medium' : 'text-slate-800'}`}>
+                            {expense.description || (isInkassatsiya ? 'Bank hisob raqamiga topshirildi (Inkassatsiya)' : '—')}
+                          </td>
 
-                        {/* Kategoriya */}
-                        <td className="table-td whitespace-nowrap">
-                          <span className="px-2 py-0.5 rounded-md bg-purple-50 text-purple-700 font-semibold text-xs border border-purple-200">
-                            {expense.category?.name || 'Boshqa'}
-                          </span>
-                        </td>
-
-                        {/* Tavsif */}
-                        <td className="table-td text-slate-800">{expense.description || '—'}</td>
-
-                        {/* Summa */}
-                        <td className="table-td text-right font-bold text-rose-600 whitespace-nowrap">
-                          -{expense.amount.toLocaleString()} <span className="text-xs text-slate-500 font-normal">so'm</span>
-                        </td>
-                      </tr>
-                    ))}
+                          {/* Summa */}
+                          <td className="table-td text-right font-bold whitespace-nowrap">
+                            {isInkassatsiya ? (
+                              <span className="text-emerald-700 dark:text-emerald-400 font-extrabold text-base flex items-center justify-end gap-1">
+                                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-200 text-emerald-800">Bankka</span>
+                                +{expense.amount.toLocaleString()} <span className="text-xs text-emerald-700 dark:text-emerald-400 font-normal">so'm</span>
+                              </span>
+                            ) : (
+                              <span className="text-rose-600 font-bold">
+                                -{expense.amount.toLocaleString()} <span className="text-xs text-slate-500 font-normal">so'm</span>
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                   <tfoot>
                     <tr className="border-t-2 border-slate-200 bg-slate-50/50 font-bold">
                       <td colSpan={isOwner ? 5 : 4} className="table-td text-slate-700 text-right uppercase text-xs">
-                        Jami:
+                        {totalInkassatsiya > 0 ? (
+                          <div className="flex flex-col items-end gap-1">
+                            <span>Xarajatlar jami:</span>
+                            <span className="text-emerald-700 font-bold">Bankka topshirildi (Inkassatsiya):</span>
+                          </div>
+                        ) : (
+                          'Jami xarajat:'
+                        )}
                       </td>
-                      <td className="table-td text-right font-bold text-lg text-rose-600 whitespace-nowrap">
-                        -{totalAmount.toLocaleString()} <span className="text-xs text-slate-500 font-normal">so'm</span>
+                      <td className="table-td text-right font-bold text-lg whitespace-nowrap">
+                        {totalInkassatsiya > 0 ? (
+                          <div className="flex flex-col items-end gap-1">
+                            <span className="text-rose-600">-{totalAmount.toLocaleString()} <span className="text-xs text-slate-500 font-normal">so'm</span></span>
+                            <span className="text-emerald-700 font-bold">+{totalInkassatsiya.toLocaleString()} <span className="text-xs text-emerald-600 font-normal">so'm</span></span>
+                          </div>
+                        ) : (
+                          <span className="text-rose-600">-{totalAmount.toLocaleString()} <span className="text-xs text-slate-500 font-normal">so'm</span></span>
+                        )}
                       </td>
                     </tr>
                   </tfoot>
@@ -797,6 +1158,120 @@ export default function ExpensesPage() {
           </div>
 
           {/* Company Filter Card */}
+          <div className="card p-4 space-y-4">
+            <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Tag size={18} className="text-indigo-600" />
+                <span className="text-sm font-bold text-slate-800">Filtrlar va Sana oralig'i</span>
+              </div>
+              
+              {/* Presets */}
+              <div className="flex flex-wrap gap-1.5 bg-slate-100 p-1 rounded-xl">
+                <button
+                  type="button"
+                  onClick={() => handleSetCompanyPreset('all')}
+                  className={`px-3 py-1 text-xs font-bold rounded-lg transition-all ${
+                    companyPreset === 'all'
+                      ? 'bg-white text-indigo-700 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Barchasi
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSetCompanyPreset('thisMonth')}
+                  className={`px-3 py-1 text-xs font-bold rounded-lg transition-all ${
+                    companyPreset === 'thisMonth'
+                      ? 'bg-white text-indigo-700 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Shu oy
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSetCompanyPreset('lastMonth')}
+                  className={`px-3 py-1 text-xs font-bold rounded-lg transition-all ${
+                    companyPreset === 'lastMonth'
+                      ? 'bg-white text-indigo-700 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  O'tgan oy (Sentabr)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSetCompanyPreset('today')}
+                  className={`px-3 py-1 text-xs font-bold rounded-lg transition-all ${
+                    companyPreset === 'today'
+                      ? 'bg-white text-indigo-700 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Bugun
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2 border-t border-slate-100">
+              <div>
+                <label className="text-xs font-semibold text-slate-500 mb-1 block">Boshlanish sanasi</label>
+                <input
+                  type="date"
+                  value={companyStartDate}
+                  onChange={(e) => {
+                    setCompanyPreset('custom');
+                    setCompanyStartDate(e.target.value);
+                  }}
+                  className="input-field py-1.5 text-xs font-semibold"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold text-slate-500 mb-1 block">Tugash sanasi</label>
+                <input
+                  type="date"
+                  value={companyEndDate}
+                  onChange={(e) => {
+                    setCompanyPreset('custom');
+                    setCompanyEndDate(e.target.value);
+                  }}
+                  className="input-field py-1.5 text-xs font-semibold"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold text-slate-500 mb-1 block">Byudjet / Manba</label>
+                <select
+                  value={companyBranchFilter}
+                  onChange={(e) => setCompanyBranchFilter(e.target.value)}
+                  className="input-field py-1.5 text-xs font-semibold"
+                >
+                  <option value="all">Barcha manbalar</option>
+                  <option value="company">🏢 Boshqaruv Kompaniyasi (Markaziy)</option>
+                  {branches.map(b => (
+                    <option key={b.id} value={b.id}>🏛️ {b.name} hisobidan</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold text-slate-500 mb-1 block">Turkum</label>
+                <select
+                  value={companyCategoryFilter}
+                  onChange={(e) => setCompanyCategoryFilter(e.target.value)}
+                  className="input-field py-1.5 text-xs font-semibold"
+                >
+                  <option value="all">Barcha turkumlar</option>
+                  {modalCategories.map(c => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </div>
+
           {/* Company Expenses KPI & List */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="card p-4 border-l-4 border-indigo-500 bg-gradient-to-br from-indigo-50/50 to-white">
@@ -838,7 +1313,7 @@ export default function ExpensesPage() {
                 </div>
                 <p className="font-medium">Ushbu davrda kompaniya xarajatlari mavjud emas</p>
                 <button
-                  onClick={() => setShowForm(true)}
+                  onClick={handleOpenAddCompany}
                   className="btn-primary inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs py-2"
                 >
                   <Plus size={16} /> Kompaniya Xarajati Qo'shish
@@ -855,45 +1330,81 @@ export default function ExpensesPage() {
                       <th className="py-3 px-4">Tavsif</th>
                       <th className="py-3 px-4 text-right">Summa</th>
                       <th className="py-3 px-4 text-center">Kiritdi</th>
+                      <th className="py-3 px-4 text-center">Amallar</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
-                    {companyExpenses.map(e => (
-                      <tr key={e.id} className="hover:bg-slate-50/80 transition-colors">
-                        <td className="py-3.5 px-4 font-medium text-slate-800">
-                          {format(new Date(e.expenseDate || e.createdAt), 'dd.MM.yyyy')}
-                        </td>
-                        <td className="py-3.5 px-4">
-                          <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${
-                            e.paymentSource === 'bank'
-                              ? 'bg-blue-100 text-blue-800 border border-blue-200'
-                              : e.paymentSource === 'transfer'
-                              ? 'bg-purple-100 text-purple-800 border border-purple-200'
-                              : 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                          }`}>
-                            {e.paymentSource === 'bank' && '🏛️ '}
-                            {e.paymentSource === 'transfer' && '💳 '}
-                            {(!e.paymentSource || e.paymentSource === 'cash') && '💵 '}
-                            {e.branch?.name || 'Filial'} — {
-                              e.paymentSource === 'bank' ? 'Hisob raqam' :
-                              e.paymentSource === 'transfer' ? 'Kartadan kartaga' : 'Naqd kassa'
-                            }
-                          </span>
-                        </td>
-                        <td className="py-3.5 px-4 text-slate-600 font-medium">
-                          {e.category?.name || 'Boshqa'}
-                        </td>
-                        <td className="py-3.5 px-4 text-slate-500 max-w-xs truncate">
-                          {e.description || '—'}
-                        </td>
-                        <td className="py-3.5 px-4 text-right font-bold text-slate-900">
-                          {e.amount.toLocaleString()} so'm
-                        </td>
-                        <td className="py-3.5 px-4 text-center text-xs text-slate-500 font-medium">
-                          {e.admin?.name || 'Owner'}
-                        </td>
-                      </tr>
-                    ))}
+                    {companyExpenses.map(e => {
+                      const isInkassatsiya = e.category?.name?.toLowerCase().includes('inkassatsiya') || e.category?.name?.toLowerCase().includes('transfer');
+                      const isSoliq = e.category?.name?.toLowerCase().includes('soliq') || e.category?.name?.toLowerCase().includes('solig') || e.category?.name?.toLowerCase().includes('inps');
+                      return (
+                        <tr key={e.id} className={`transition-colors ${isInkassatsiya ? 'bg-emerald-100/80 hover:bg-emerald-100 border-l-4 border-l-emerald-600' : 'hover:bg-slate-50/80'}`}>
+                          <td className="py-3.5 px-4 font-medium text-slate-800">
+                            {format(new Date(e.expenseDate || e.createdAt), 'dd.MM.yyyy')}
+                          </td>
+                          <td className="py-3.5 px-4">
+                            <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${
+                              e.paymentSource === 'bank'
+                                ? 'bg-blue-100 text-blue-800 border border-blue-200'
+                                : e.paymentSource === 'transfer'
+                                ? 'bg-purple-100 text-purple-800 border border-purple-200'
+                                : 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                            }`}>
+                              {e.paymentSource === 'bank' && '🏛️ '}
+                              {e.paymentSource === 'transfer' && '💳 '}
+                              {(!e.paymentSource || e.paymentSource === 'cash') && '💵 '}
+                              {e.branch?.name || 'Markaziy'} — {
+                                e.paymentSource === 'bank' ? 'Hisob raqam' :
+                                e.paymentSource === 'transfer' ? 'Kartadan kartaga' : 'Naqd kassa'
+                              }
+                            </span>
+                          </td>
+                          <td className="py-3.5 px-4 text-slate-600 font-medium">
+                            {isInkassatsiya ? (
+                              <span className="px-2.5 py-1 rounded-md bg-emerald-200/90 text-emerald-900 font-bold text-xs border border-emerald-400 flex items-center gap-1 w-fit">
+                                <Landmark size={13} className="text-emerald-700 shrink-0" />
+                                {e.category?.name}
+                              </span>
+                            ) : isSoliq ? (
+                              <span className="px-2.5 py-1 rounded-md bg-amber-50 text-amber-900 font-bold text-xs border border-amber-300 w-fit">
+                                {e.category?.name}
+                              </span>
+                            ) : (
+                              e.category?.name || 'Boshqa'
+                            )}
+                          </td>
+                          <td className={`py-3.5 px-4 max-w-xs truncate ${isInkassatsiya ? 'text-emerald-950 font-medium' : 'text-slate-500'}`}>
+                            {e.description || '—'}
+                          </td>
+                          <td className={`py-3.5 px-4 text-right font-bold ${isInkassatsiya ? 'text-emerald-700 font-extrabold' : 'text-slate-900'}`}>
+                            {isInkassatsiya ? `+${e.amount.toLocaleString()}` : `${e.amount.toLocaleString()}`} so'm
+                          </td>
+                          <td className="py-3.5 px-4 text-center text-xs text-slate-500 font-medium">
+                            {e.admin?.name || 'Owner'}
+                          </td>
+                          <td className="py-3.5 px-4 text-center whitespace-nowrap">
+                            <div className="flex items-center justify-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEdit(e)}
+                                className="p-1.5 hover:bg-indigo-50 text-slate-400 hover:text-indigo-600 rounded-lg transition-colors"
+                                title="Tahrirlash"
+                              >
+                                <Pencil size={15} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteCompanyExpense(e.id)}
+                                className="p-1.5 hover:bg-rose-50 text-slate-400 hover:text-rose-600 rounded-lg transition-colors"
+                                title="O'chirish"
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
 
 
@@ -904,10 +1415,292 @@ export default function ExpensesPage() {
         </div>
       )}
 
+      {/* 4. Marketing ROI Tab View (Owner Only - Tab 3) */}
+      {isOwner && (
+        <div className={activeTab === 'marketing_roi' ? 'space-y-6 transition-all duration-200' : 'hidden'}>
+          {/* Header Card with Gradient & Controls */}
+          <div className="card p-5 bg-gradient-to-r from-emerald-500/10 via-teal-500/5 to-slate-50 border border-emerald-200/80 shadow-xs text-slate-800">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="flex items-center gap-3.5">
+                <div className="w-12 h-12 bg-emerald-500/15 text-emerald-600 rounded-2xl flex items-center justify-center font-bold shadow-xs">
+                  <TrendingUp size={24} />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-lg font-bold text-slate-900">
+                      Marketing Samaradorligi va ROI Tahlili
+                    </h2>
+                    <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 font-semibold rounded text-xs border border-emerald-200">
+                      ROMI & CRM
+                    </span>
+                  </div>
+                  <p className="text-slate-500 text-xs mt-0.5">
+                    Boshqaruv kompaniyasi reklama xarajatlari va Call-center CRM orqali jalb qilingan mehmonlar tushumi
+                  </p>
+                </div>
+              </div>
+
+              {/* Action & Date Controls */}
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2.5 py-1 shadow-2xs text-xs">
+                  <CalendarRange size={14} className="text-slate-400" />
+                  <input
+                    type="date"
+                    value={roiStartDate}
+                    onChange={(e) => setRoiStartDate(e.target.value)}
+                    className="border-0 p-0 text-xs font-medium text-slate-700 focus:ring-0 bg-transparent"
+                  />
+                  <span className="text-slate-300">—</span>
+                  <input
+                    type="date"
+                    value={roiEndDate}
+                    onChange={(e) => setRoiEndDate(e.target.value)}
+                    className="border-0 p-0 text-xs font-medium text-slate-700 focus:ring-0 bg-transparent"
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  onClick={fetchMarketingRoi}
+                  disabled={loadingRoi}
+                  className="p-2 bg-white border border-slate-200 rounded-lg text-slate-600 hover:text-slate-900 transition-colors shadow-2xs"
+                  title="Yangilash"
+                >
+                  <RefreshCw size={15} className={loadingRoi ? 'animate-spin text-emerald-600' : ''} />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleOpenAddMarketing}
+                  className="btn-primary text-xs flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 shadow-xs"
+                >
+                  <Plus size={15} /> Xarajat kiritish
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Zero Marketing Expense Alert (if totalMarketingCost is 0) */}
+          {marketingRoiData?.summary?.totalMarketingCost === 0 && (
+            <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200/80 text-amber-900 flex flex-col md:flex-row items-start md:items-center justify-between gap-3 shadow-xs">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-600 flex items-center justify-center shrink-0 mt-0.5">
+                  <Sparkles size={20} />
+                </div>
+                <div>
+                  <h4 className="font-bold text-sm text-amber-950">Tanlangan davrda Marketing xarajati hali kiritilmagan</h4>
+                  <p className="text-xs text-amber-800/90 mt-0.5">
+                    Ushbu davrda Call-center orqali <b>{marketingRoiData?.summary?.soldLeadsCount || 0} ta yopilgan buyurtma</b> va <b>{(marketingRoiData?.summary?.totalLeadRevenue || 0).toLocaleString()} so'm</b> tushum mavjud. Meta Ads / reklama xarajatlarini kiritsangiz, ROMI samaradorligi va har bir mijoz tannarxi (CAC) avtomatik hisoblab beriladi.
+                  </p>
+                </div>
+              </div>
+              <button 
+                type="button"
+                onClick={handleOpenAddMarketing}
+                className="shrink-0 px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs flex items-center gap-1.5"
+              >
+                <Plus size={15} /> Reklama xarajati kiritish
+              </button>
+            </div>
+          )}
+
+          {/* 6 Key Performance Indicators (KPI Cards) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3.5">
+            {/* 1. Marketing Cost */}
+            <div className="card p-4 border-l-4 border-rose-500 bg-gradient-to-br from-rose-50/40 to-white shadow-2xs">
+              <div className="flex items-center justify-between text-slate-500 mb-1">
+                <span className="text-[11px] font-bold uppercase tracking-wider">Reklama Xarajati</span>
+                <Megaphone size={16} className="text-rose-500" />
+              </div>
+              <div className="text-lg font-extrabold text-slate-900 truncate">
+                {(marketingRoiData?.summary?.totalMarketingCost || 0).toLocaleString()} <span className="text-xs font-normal text-slate-500">so'm</span>
+              </div>
+              <div className="text-[11px] text-slate-400 mt-1">
+                {marketingRoiData?.marketingExpenses?.length || 0} ta to'lov
+              </div>
+            </div>
+
+            {/* 2. Lead Revenue */}
+            <div className="card p-4 border-l-4 border-emerald-500 bg-gradient-to-br from-emerald-50/40 to-white shadow-2xs">
+              <div className="flex items-center justify-between text-slate-500 mb-1">
+                <span className="text-[11px] font-bold uppercase tracking-wider">CRM Tushumi</span>
+                <DollarSign size={16} className="text-emerald-500" />
+              </div>
+              <div className="text-lg font-extrabold text-emerald-700 truncate">
+                {(marketingRoiData?.summary?.totalLeadRevenue || 0).toLocaleString()} <span className="text-xs font-normal text-slate-500">so'm</span>
+              </div>
+              <div className="text-[11px] text-slate-400 mt-1">
+                {marketingRoiData?.summary?.soldLeadsCount || 0} ta buyurtma
+              </div>
+            </div>
+
+            {/* 3. Net Margin */}
+            <div className="card p-4 border-l-4 border-blue-500 bg-gradient-to-br from-blue-50/40 to-white shadow-2xs">
+              <div className="flex items-center justify-between text-slate-500 mb-1">
+                <span className="text-[11px] font-bold uppercase tracking-wider">Sof Tushum</span>
+                <TrendingUp size={16} className="text-blue-500" />
+              </div>
+              <div className={`text-lg font-extrabold truncate ${
+                (marketingRoiData?.summary?.netProfit || 0) >= 0 ? 'text-blue-700' : 'text-rose-600'
+              }`}>
+                {(marketingRoiData?.summary?.netProfit || 0) >= 0 ? '+' : ''}
+                {(marketingRoiData?.summary?.netProfit || 0).toLocaleString()} <span className="text-xs font-normal text-slate-500">so'm</span>
+              </div>
+              <div className="text-[11px] text-slate-400 mt-1">
+                Tushum - Xarajat
+              </div>
+            </div>
+
+            {/* 4. ROMI Multiplier */}
+            <div className="card p-4 border-l-4 border-purple-500 bg-gradient-to-br from-purple-50/40 to-white shadow-2xs">
+              <div className="flex items-center justify-between text-slate-500 mb-1">
+                <span className="text-[11px] font-bold uppercase tracking-wider">ROMI Qaytimi</span>
+                <BarChart3 size={16} className="text-purple-500" />
+              </div>
+              <div className="text-lg font-extrabold text-purple-700 truncate">
+                {marketingRoiData?.summary?.roiMultiplier !== null && marketingRoiData?.summary?.roiMultiplier !== undefined
+                  ? `${marketingRoiData.summary.roiMultiplier}x`
+                  : '—'}
+              </div>
+              <div className="text-[11px] text-slate-400 mt-1 truncate">
+                {marketingRoiData?.summary?.romiPercent !== null && marketingRoiData?.summary?.romiPercent !== undefined
+                  ? `${marketingRoiData.summary.romiPercent > 0 ? '+' : ''}${marketingRoiData.summary.romiPercent}% foyda`
+                  : '1 so\'m investitsiya'}
+              </div>
+            </div>
+
+            {/* 5. CAC (Cost per Customer) */}
+            <div className="card p-4 border-l-4 border-indigo-500 bg-gradient-to-br from-indigo-50/40 to-white shadow-2xs">
+              <div className="flex items-center justify-between text-slate-500 mb-1">
+                <span className="text-[11px] font-bold uppercase tracking-wider">Mijoz Narxi (CAC)</span>
+                <Target size={16} className="text-indigo-500" />
+              </div>
+              <div className="text-lg font-extrabold text-indigo-700 truncate">
+                {(marketingRoiData?.summary?.cac || 0).toLocaleString()} <span className="text-xs font-normal text-slate-500">so'm</span>
+              </div>
+              <div className="text-[11px] text-slate-400 mt-1">
+                1 ta mijoz tannarxi
+              </div>
+            </div>
+
+            {/* 6. Conversion Rate & CPL */}
+            <div className="card p-4 border-l-4 border-teal-500 bg-gradient-to-br from-teal-50/40 to-white shadow-2xs">
+              <div className="flex items-center justify-between text-slate-500 mb-1">
+                <span className="text-[11px] font-bold uppercase tracking-wider">Konversiya</span>
+                <Users size={16} className="text-teal-500" />
+              </div>
+              <div className="text-lg font-extrabold text-teal-700 truncate">
+                {marketingRoiData?.summary?.conversionRate || 0}%
+              </div>
+              <div className="text-[11px] text-slate-400 mt-1 truncate">
+                Lid narxi: {(marketingRoiData?.summary?.costPerLead || 0).toLocaleString()} so'm
+              </div>
+            </div>
+          </div>
+
+          {/* Two-Column Grid: Branch Performance & Marketing Expenses */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {/* Branch Performance from CRM */}
+            <div className="card p-0 overflow-hidden shadow-xs">
+              <div className="p-3.5 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between">
+                <h4 className="font-bold text-slate-900 text-xs flex items-center gap-2">
+                  <Building2 size={16} className="text-blue-600" />
+                  Filiallar Kesimida CRM Buyurtmalari
+                </h4>
+                <span className="text-[11px] text-slate-400">Tushum taqsimoti</span>
+              </div>
+              {(!marketingRoiData?.byBranch || marketingRoiData.byBranch.length === 0) ? (
+                <div className="p-8 text-center text-slate-400 text-xs">
+                  Ushbu davrda filiallarga biriktirilgan sotuvlar yo'q
+                </div>
+              ) : (
+                <div className="p-3.5 space-y-2.5">
+                  {marketingRoiData.byBranch.map((b, idx) => {
+                    const totalRev = marketingRoiData.summary?.totalLeadRevenue || 1;
+                    const pct = ((b.revenue / totalRev) * 100).toFixed(1);
+                    return (
+                      <div key={idx} className="p-3 rounded-xl bg-slate-50/80 border border-slate-100 flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2.5">
+                          <div className="w-8 h-8 rounded-lg bg-blue-100 text-blue-700 font-bold text-xs flex items-center justify-center">
+                            {idx + 1}
+                          </div>
+                          <div>
+                            <div className="font-bold text-slate-900 text-xs">{b.branchName}</div>
+                            <div className="text-[11px] text-slate-400">{b.soldCount} ta buyurtma</div>
+                          </div>
+                        </div>
+                        <div className="text-right">
+                          <div className="font-extrabold text-xs text-emerald-700">
+                            {b.revenue.toLocaleString()} so'm
+                          </div>
+                          <div className="text-[10px] font-semibold text-slate-400">
+                            {pct}% jami tushumdan
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Marketing Expenses List */}
+            <div className="card p-0 overflow-hidden shadow-xs">
+              <div className="p-3.5 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between">
+                <h4 className="font-bold text-slate-900 text-xs flex items-center gap-2">
+                  <Receipt size={16} className="text-rose-600" />
+                  Davrdagi Marketing Xarajatlari
+                </h4>
+                <button
+                  type="button"
+                  onClick={handleOpenAddMarketing}
+                  className="text-xs text-rose-600 hover:text-rose-700 font-bold flex items-center gap-1"
+                >
+                  <Plus size={14} /> Xarajat qo'shish
+                </button>
+              </div>
+              {(!marketingRoiData?.marketingExpenses || marketingRoiData.marketingExpenses.length === 0) ? (
+                <div className="p-8 text-center text-slate-400 text-xs space-y-2">
+                  <p>Hali marketing xarajati kiritilmagan</p>
+                  <button
+                    type="button"
+                    onClick={handleOpenAddMarketing}
+                    className="btn-primary text-xs bg-rose-600 hover:bg-rose-700 inline-flex items-center gap-1.5"
+                  >
+                    <Plus size={14} /> Reklama xarajati kiritish
+                  </button>
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100 max-h-80 overflow-y-auto">
+                  {marketingRoiData.marketingExpenses.map((exp) => (
+                    <div key={exp.id} className="p-3 hover:bg-slate-50/80 transition-colors flex items-center justify-between gap-3 text-xs">
+                      <div>
+                        <div className="font-semibold text-slate-800 flex items-center gap-1.5">
+                          <span>{exp.description || exp.categoryName}</span>
+                          <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 font-normal">
+                            {exp.paymentSource === 'bank' ? '🏛️ Bank' : exp.paymentSource === 'transfer' ? '💳 Karta' : '💵 Naqd'}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-400 mt-0.5">
+                          {format(new Date(exp.expenseDate), 'dd.MM.yyyy')} • {exp.adminName}
+                        </div>
+                      </div>
+                      <div className="font-extrabold text-rose-600 text-right whitespace-nowrap">
+                        -{exp.amount.toLocaleString()} so'm
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Modal */}
       {showForm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-          <div className="w-full max-w-md card">
+          <div className="w-full max-w-md card !overflow-visible">
             <h3 className="text-lg font-bold text-slate-900 mb-4 flex items-center gap-2">
               {editingExpense ? (
                 <>
@@ -915,6 +1708,8 @@ export default function ExpensesPage() {
                 </>
               ) : activeTab === 'company' ? (
                 <>💼 Kompaniya Xarajati Qo'shish</>
+              ) : activeTab === 'marketing_roi' ? (
+                <>📈 Marketing & Reklama Xarajati Qo'shish</>
               ) : (
                 <>💸 Filial Xarajati Qo'shish</>
               )}
@@ -922,15 +1717,39 @@ export default function ExpensesPage() {
             <form onSubmit={handleSubmit} className="space-y-4">
 
               
-              {(isOwner || activeTab === 'company') && (
+              {(activeTab === 'company' || activeTab === 'marketing_roi') ? (
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-1">
-                    Mablag' yechiladigan filial <span className="text-red-500">*</span>
+                    Qaysi byudjet / filial hisobidan <span className="text-red-500">*</span>
                   </label>
                   <select
                     value={form.branchId}
                     onChange={(e) => setForm({ ...form, branchId: e.target.value })}
-                    className="input-field"
+                    className="input-field font-semibold text-slate-800"
+                    required
+                  >
+                    <option value="company">🏢 Boshqaruv Kompaniyasi (Markaziy byudjet)</option>
+                    <optgroup label="Filial hisobidan qilingan soliq / to'lov:">
+                      {branches.map(b => (
+                        <option key={b.id} value={b.id}>🏛️ {b.name} hisobidan</option>
+                      ))}
+                    </optgroup>
+                  </select>
+                  <p className="text-[11px] text-indigo-600 mt-1">
+                    {form.branchId === 'company' 
+                      ? "Boshqaruv Kompaniyasi markaziy hisobiga yoziladi." 
+                      : `${branches.find(b => String(b.id) === String(form.branchId))?.name || 'Filial'} hisobidan to'langan soliq/xarajat sifatida Boshqaruv Kompaniyasida ko'rinadi (filial adminlariga mutlaqo ko'rinmaydi).`}
+                  </p>
+                </div>
+              ) : isOwner ? (
+                <div>
+                  <label className="block text-sm font-semibold text-slate-700 mb-1">
+                    Filial <span className="text-red-500">*</span>
+                  </label>
+                  <select
+                    value={form.branchId}
+                    onChange={(e) => setForm({ ...form, branchId: e.target.value })}
+                    className="input-field font-medium"
                     required
                   >
                     <option value="">Filialni tanlang...</option>
@@ -939,9 +1758,9 @@ export default function ExpensesPage() {
                     ))}
                   </select>
                 </div>
-              )}
+              ) : null}
 
-              {activeTab === 'company' && (
+              {(activeTab === 'company' || activeTab === 'marketing_roi' || form.branchId === 'company' || isOwner) && (
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-1">
                     Mablag' yechiladigan hisob manbasi <span className="text-red-500">*</span>
@@ -952,41 +1771,150 @@ export default function ExpensesPage() {
                     className="input-field font-semibold"
                     required
                   >
-                    <option value="cash">💵 Naqd (Filial kassasidan)</option>
-                    <option value="bank">🏛️ Hisob raqam (QrCode va Terminal bank hisobidan)</option>
+                    <option value="bank">🏛️ Hisob raqam (Bank hisobidan)</option>
                     <option value="transfer">💳 Kartadan kartaga (O'tkazma)</option>
+                    <option value="cash">💵 Naqd kassa</option>
                   </select>
                   <p className="text-xs text-slate-400 mt-1">
-                    Tanlangan filialning aynan shu hisob qoldig'idan ayiriladi.
+                    {form.branchId === 'company' 
+                      ? "Boshqaruv Kompaniyasining aynan shu hisobidan ayiriladi." 
+                      : "Tanlangan filialning aynan shu hisob qoldig'idan ayiriladi."}
                   </p>
                 </div>
               )}
 
-              <div>
+              <div className="relative" ref={categoryDropdownRef}>
                 <div className="flex items-center justify-between mb-1">
                   <label className="block text-sm font-semibold text-slate-700">
                     Xarajat turkumi <span className="text-red-500">*</span>
                   </label>
-                  <button
-                    type="button"
-                    onClick={() => setShowAddCategoryModal(true)}
-                    className="text-xs text-indigo-600 hover:text-indigo-800 font-semibold flex items-center gap-1"
-                  >
-                    <Plus size={14} /> Turkum qo'shish
-                  </button>
+                  {isOwner && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAddCategoryModal(true)}
+                      className="text-xs text-indigo-600 hover:text-indigo-800 font-semibold flex items-center gap-1"
+                    >
+                      <Plus size={14} /> Turkum qo'shish
+                    </button>
+                  )}
                 </div>
-                <select
-                  value={form.categoryId}
-                  onChange={(e) => setForm({ ...form, categoryId: e.target.value })}
-                  className="input-field"
-                  required
+
+                {/* Dropdown Trigger */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCategoryDropdownOpen(prev => !prev);
+                    if (selectedCategoryObj && isTaxCategory(selectedCategoryObj.name)) {
+                      setTaxTreeOpen(true);
+                    }
+                  }}
+                  className={`w-full flex items-center justify-between input-field text-left font-medium transition-colors bg-white ${
+                    !form.categoryId ? 'text-slate-400' : 'text-slate-800 font-semibold'
+                  } ${categoryDropdownOpen ? 'ring-2 ring-indigo-500 border-indigo-500' : ''}`}
                 >
-                  <option value="">Turkumni tanlang...</option>
-                  {categories.map(c => (
-                    <option key={c.id} value={c.id}>{c.name}</option>
-                  ))}
-                </select>
+                  <span className="truncate">
+                    {selectedCategoryDisplayName || 'Turkumni tanlang...'}
+                  </span>
+                  <ChevronDown
+                    size={18}
+                    className={`text-slate-400 shrink-0 ml-2 transition-transform duration-200 ${
+                      categoryDropdownOpen ? 'rotate-180 text-indigo-600' : ''
+                    }`}
+                  />
+                </button>
+
+                {/* Dropdown Menu */}
+                {categoryDropdownOpen && (
+                  <div className="absolute left-0 right-0 top-full mt-1.5 bg-white rounded-xl shadow-2xl border border-slate-200 z-50 py-1.5 max-h-72 overflow-y-auto">
+                    {/* Regular Categories (No icons) */}
+                    {regularCategories.map(c => {
+                      const isSelected = String(form.categoryId) === String(c.id);
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => {
+                            setForm({ ...form, categoryId: String(c.id) });
+                            setCategoryDropdownOpen(false);
+                          }}
+                          className={`w-full text-left px-3.5 py-2 text-sm transition-colors flex items-center justify-between font-medium ${
+                            isSelected
+                              ? 'bg-indigo-50 text-indigo-700 font-bold'
+                              : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+                          }`}
+                        >
+                          <span>{c.name}</span>
+                          {isSelected && <Check size={16} className="text-indigo-600 shrink-0" />}
+                        </button>
+                      );
+                    })}
+
+                    {/* Tax Categories Tree (Root 'Soliq xarajatlari' that expands only on click/press) */}
+                    {taxCategories.length > 0 && (
+                      <div className="border-t border-slate-100 mt-1 pt-1">
+                        {/* Parent item (press/click to expand) */}
+                        <button
+                          type="button"
+                          onClick={() => setTaxTreeOpen(prev => !prev)}
+                          className={`w-full px-3.5 py-2 text-sm transition-colors flex items-center justify-between font-semibold cursor-pointer select-none text-left rounded-lg active:bg-slate-200 ${
+                            selectedCategoryObj && isTaxCategory(selectedCategoryObj.name)
+                              ? 'bg-amber-50 text-amber-900 font-bold'
+                              : 'text-slate-800 hover:bg-slate-100'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2">
+                            <span>Soliq xarajatlari</span>
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500">
+                              {taxCategories.length} ta tur
+                            </span>
+                          </div>
+                          <ChevronRight
+                            size={16}
+                            className={`text-slate-400 transition-transform duration-200 ${
+                              taxTreeOpen ? 'rotate-90 text-indigo-600' : ''
+                            }`}
+                          />
+                        </button>
+
+                        {/* Nested Tree List */}
+                        {taxTreeOpen && (
+                          <div className="ml-5 pl-3 py-1 space-y-0.5 border-l-2 border-indigo-200 bg-slate-50/70 rounded-r-lg my-1 mr-2">
+                            {taxCategories.map(sub => {
+                              const isSubSelected = String(form.categoryId) === String(sub.id);
+                              return (
+                                <button
+                                  key={sub.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setForm({ ...form, categoryId: String(sub.id) });
+                                    setCategoryDropdownOpen(false);
+                                  }}
+                                  className={`w-full text-left px-3 py-1.5 text-xs rounded-md transition-colors flex items-center justify-between ${
+                                    isSubSelected
+                                      ? 'bg-indigo-600 text-white font-bold shadow-sm'
+                                      : 'text-slate-700 hover:bg-indigo-50 hover:text-indigo-900 font-medium'
+                                  }`}
+                                >
+                                  <span>{sub.name}</span>
+                                  {isSubSelected && <Check size={14} className="text-white shrink-0" />}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {categories.find(c => String(c.id) === String(form.categoryId))?.name?.toLowerCase().includes('inkassatsiya') && (
+                  <div className="mt-2 p-2.5 rounded-lg bg-emerald-50 border border-emerald-300 text-emerald-800 text-xs flex items-center gap-2">
+                    <Landmark size={18} className="text-emerald-700 shrink-0" />
+                    <span>Bu summa filial naqd kassasidan yechilib, bank hisob raqamiga qo'shiladi va sof foydani kamaytirmaydi.</span>
+                  </div>
+                )}
               </div>
+
 
               <div>
                 <label className="block text-sm font-semibold text-slate-700 mb-1">

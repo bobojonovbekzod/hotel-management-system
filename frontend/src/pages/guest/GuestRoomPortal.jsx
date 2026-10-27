@@ -20,7 +20,11 @@ import {
   HelpCircle,
   Volume2,
   Globe,
-  Camera
+  Camera,
+  Star,
+  User,
+  Search,
+  ThumbsUp
 } from 'lucide-react';
 import toast, { Toaster } from 'react-hot-toast';
 
@@ -73,6 +77,27 @@ const TRANSLATIONS = {
     tvIssueDesc: 'TV or remote issue',
     roomIssues: 'Room Issues',
     backToServices: 'Back',
+    rateHotel: 'Rate Hotel',
+    rateHotelDesc: 'Rate your room and overall stay experience (1-5 stars)',
+    rateStaff: 'Rate Staff',
+    rateStaffDesc: 'Rate reception and hotel staff members',
+    ratingsTitle: 'Guest Ratings & Feedback',
+    selectStaffTitle: 'Select Staff Member',
+    selectStaffDesc: 'Choose a staff member who assisted you',
+    hotelRatingTitle: 'Rate Hotel & Room',
+    staffRatingTitle: 'Rate Staff Member',
+    yourRating: 'Your Rating',
+    writeComment: 'Write your comments or suggestions (optional)...',
+    submitFeedback: 'Submit Review',
+    thankYouFeedback: 'Thank you for your feedback! Your review helps us improve.',
+    searchStaff: 'Search staff member...',
+    allStaffMembers: 'Branch Staff',
+    roleAdmin: 'Receptionist / Admin',
+    roleCleaner: 'Housekeeper',
+    roleDirector: 'Director',
+    roleSupervisor: 'Supervisor',
+    roleOperator: 'Operator',
+    changeStaff: 'Change',
   },
   ru: {
     title: 'Консьерж Номера',
@@ -121,6 +146,27 @@ const TRANSLATIONS = {
     tvIssueDesc: 'Проблема с ТВ или пультом',
     roomIssues: 'Проблемы в номере',
     backToServices: 'Назад',
+    rateHotel: 'Оценить отель',
+    rateHotelDesc: 'Оцените комфорт номера и отеля (1-5 звезд)',
+    rateStaff: 'Оценить персонал',
+    rateStaffDesc: 'Оцените работу и вежливость сотрудников',
+    ratingsTitle: 'Отзывы и Оценки',
+    selectStaffTitle: 'Выберите сотрудника',
+    selectStaffDesc: 'Выберите сотрудника филиала для оценки',
+    hotelRatingTitle: 'Оценка отеля и номера',
+    staffRatingTitle: 'Оценка работы сотрудника',
+    yourRating: 'Ваша оценка',
+    writeComment: 'Напишите ваш отзыв или пожелание (необязательно)...',
+    submitFeedback: 'Отправить отзыв',
+    thankYouFeedback: 'Спасибо за отзыв! Ваше мнение очень важно для нас.',
+    searchStaff: 'Поиск сотрудника...',
+    allStaffMembers: 'Все сотрудники филиала',
+    roleAdmin: 'Администратор / Ресепшн',
+    roleCleaner: 'Горничная',
+    roleDirector: 'Директор',
+    roleSupervisor: 'Супервайзер',
+    roleOperator: 'Оператор',
+    changeStaff: 'Изменить',
   },
   uz: {
     title: 'Xona Xizmatlari',
@@ -169,6 +215,27 @@ const TRANSLATIONS = {
     tvIssueDesc: 'TV yoki pult nosozligi',
     roomIssues: 'Xonadagi muammolar',
     backToServices: 'Orqaga',
+    rateHotel: 'Mehmonxonani baholash',
+    rateHotelDesc: 'Xonamiz qulayligi va xizmat sifatiga 5 yulduzda baho bering',
+    rateStaff: 'Xodimlarni baholash',
+    rateStaffDesc: 'Filial xodimlarini tanlab, ularning xizmatini baholang',
+    ratingsTitle: 'Baholash va Fikr-mulohazalar',
+    selectStaffTitle: 'Xodimni tanlang',
+    selectStaffDesc: 'Baho bermoqchi bo\'lgan filial xodimini tanlang',
+    hotelRatingTitle: 'Mehmonxonaga baho berish',
+    staffRatingTitle: 'Xodimga baho berish',
+    yourRating: 'Sizning bahoingiz',
+    writeComment: 'Fikr yoki taklifingizni yozing (ixtiyoriy)...',
+    submitFeedback: 'Bahoni yuborish',
+    thankYouFeedback: 'Fikringiz uchun katta rahmat! Sizning bahoyingiz biz uchun juda muhim.',
+    searchStaff: 'Xodimni qidirish...',
+    allStaffMembers: 'Filial xodimlari',
+    roleAdmin: 'Administrator',
+    roleCleaner: 'Tozalik xodimi',
+    roleDirector: 'Direktor',
+    roleSupervisor: 'Supervayzer',
+    roleOperator: 'Operator',
+    changeStaff: 'O\'zgartirish',
   },
   hi: {
     title: 'कमरा द्वारपाल',
@@ -217,6 +284,27 @@ const TRANSLATIONS = {
     tvIssueDesc: 'टीवी या रिमोट की समस्या',
     roomIssues: 'कमरे की समस्या',
     backToServices: 'वापस',
+    rateHotel: 'होटल को रेटिंग दें',
+    rateHotelDesc: 'कमरे और अपने अनुभव को 5 स्टार में रेट करें',
+    rateStaff: 'कर्मचारियों को रेटिंग दें',
+    rateStaffDesc: 'होटल स्टाफ की सेवा और विनम्रता का मूल्यांकन करें',
+    ratingsTitle: 'समीक्षा और रेटिंग',
+    selectStaffTitle: 'कर्मचारी चुनें',
+    selectStaffDesc: 'उस कर्मचारी को चुनें जिसे आप रेट करना चाहते हैं',
+    hotelRatingTitle: 'होटल अनुभव का मूल्यांकन',
+    staffRatingTitle: 'कर्मचारी का मूल्यांकन',
+    yourRating: 'आपकी रेटिंग',
+    writeComment: 'अपनी टिप्पणी या सुझाव लिखें (वैकल्पिक)...',
+    submitFeedback: 'रेटिंग सबमिट करें',
+    thankYouFeedback: 'आपकी प्रतिक्रिया के लिए धन्यवाद! यह हमारे लिए बहुत महत्वपूर्ण है।',
+    searchStaff: 'कर्मचारी खोजें...',
+    allStaffMembers: 'सभी कर्मचारी',
+    roleAdmin: 'व्यवस्थापक / रिसेप्शन',
+    roleCleaner: 'सफ़ाई कर्मचारी',
+    roleDirector: 'निदेशक',
+    roleSupervisor: 'पर्यवेक्षक',
+    roleOperator: 'ऑपरेटर',
+    changeStaff: 'बदलें',
   },
   ur: {
     title: 'کمرہ سروس',
@@ -265,6 +353,27 @@ const TRANSLATIONS = {
     tvIssueDesc: 'ٹی وی یا ریموٹ کا مسئلہ',
     roomIssues: 'کمرے کے مسائل',
     backToServices: 'پیچھے',
+    rateHotel: 'ہوٹل کی درجہ بندی کریں',
+    rateHotelDesc: 'کمرے اور سروس کو 5 ستاروں میں ریٹ کریں',
+    rateStaff: 'عملے کی درجہ بندی کریں',
+    rateStaffDesc: 'عملے کی خدمت اور اخلاق کا جائزہ لیں',
+    ratingsTitle: 'جائزے اور درجہ بندی',
+    selectStaffTitle: 'عملہ کا رکن منتخب کریں',
+    selectStaffDesc: 'جس عملے کو ریٹ کرنا ہے اسے منتخب کریں',
+    hotelRatingTitle: 'ہوٹل کا تجربہ ریٹ کریں',
+    staffRatingTitle: 'عملے کی درجہ بندی',
+    yourRating: 'آپ کی درجہ بندی',
+    writeComment: 'اپنی رائے یا تجویز لکھیں...',
+    submitFeedback: 'درجہ بندی بھیجیں',
+    thankYouFeedback: 'آپ کے تاثرات کا شکریہ! یہ ہمارے لیے بہت اہم ہے۔',
+    searchStaff: 'عملہ تلاش کریں...',
+    allStaffMembers: 'تمام عملہ',
+    roleAdmin: 'ایڈمن / ریسیپشن',
+    roleCleaner: 'صفائی عملہ',
+    roleDirector: 'ڈائریکٹر',
+    roleSupervisor: 'سپروائزر',
+    roleOperator: 'آپریٹر',
+    changeStaff: 'تبدیل کریں',
   },
   de: {
     title: 'Zimmer-Concierge',
@@ -313,6 +422,27 @@ const TRANSLATIONS = {
     tvIssueDesc: 'TV- oder Fernbedienungsproblem',
     roomIssues: 'Zimmerprobleme',
     backToServices: 'Zurück',
+    rateHotel: 'Hotel bewerten',
+    rateHotelDesc: 'Bewerten Sie Ihr Zimmer und Ihren Aufenthalt (1-5 Sterne)',
+    rateStaff: 'Personal bewerten',
+    rateStaffDesc: 'Bewerten Sie Freundlichkeit und Service des Personals',
+    ratingsTitle: 'Bewertungen & Feedback',
+    selectStaffTitle: 'Mitarbeiter auswählen',
+    selectStaffDesc: 'Wählen Sie ein Teammitglied zur Bewertung aus',
+    hotelRatingTitle: 'Hotelbewertung',
+    staffRatingTitle: 'Mitarbeiterbewertung',
+    yourRating: 'Ihre Bewertung',
+    writeComment: 'Schreiben Sie Ihr Feedback oder Ihre Anregung...',
+    submitFeedback: 'Bewertung absenden',
+    thankYouFeedback: 'Vielen Dank für Ihr Feedback! Ihre Meinung ist uns sehr wichtig.',
+    searchStaff: 'Mitarbeiter suchen...',
+    allStaffMembers: 'Alle Mitarbeiter',
+    roleAdmin: 'Empfang / Rezeption',
+    roleCleaner: 'Reinigungskraft',
+    roleDirector: 'Direktor',
+    roleSupervisor: 'Supervisor',
+    roleOperator: 'Operator',
+    changeStaff: 'Ändern',
   },
   fr: {
     title: 'Concierge de Chambre',
@@ -361,6 +491,27 @@ const TRANSLATIONS = {
     tvIssueDesc: 'Problème de TV ou télécommande',
     roomIssues: 'Problèmes de chambre',
     backToServices: 'Retour',
+    rateHotel: 'Évaluer l\'hôtel',
+    rateHotelDesc: 'Évaluez votre chambre et votre séjour (1 à 5 étoiles)',
+    rateStaff: 'Évaluer le personnel',
+    rateStaffDesc: 'Évaluez le service et l\'accueil du personnel',
+    ratingsTitle: 'Avis et Évaluations',
+    selectStaffTitle: 'Choisir un employé',
+    selectStaffDesc: 'Sélectionnez le membre du personnel à évaluer',
+    hotelRatingTitle: 'Évaluation de l\'hôtel',
+    staffRatingTitle: 'Évaluation du membre du personnel',
+    yourRating: 'Votre note',
+    writeComment: 'Écrivez votre commentaire ou suggestion...',
+    submitFeedback: 'Envoyer l\'avis',
+    thankYouFeedback: 'Merci pour votre retour ! Votre avis est précieux pour nous.',
+    searchStaff: 'Rechercher un employé...',
+    allStaffMembers: 'Tous les membres du personnel',
+    roleAdmin: 'Réceptionniste',
+    roleCleaner: 'Personnel d\'entretien',
+    roleDirector: 'Directeur',
+    roleSupervisor: 'Superviseur',
+    roleOperator: 'Opérateur',
+    changeStaff: 'Modifier',
   },
   zh: {
     title: '客房服务',
@@ -409,6 +560,27 @@ const TRANSLATIONS = {
     tvIssueDesc: '电视或遥控器故障',
     roomIssues: '房间问题',
     backToServices: '返回',
+    rateHotel: '评价酒店',
+    rateHotelDesc: '为您的客房和入住体验打分（1-5星）',
+    rateStaff: '评价员工',
+    rateStaffDesc: '评价前台和服务人员的态度与服务',
+    ratingsTitle: '客人评价与评分',
+    selectStaffTitle: '选择员工',
+    selectStaffDesc: '选择为您提供服务的员工进行评价',
+    hotelRatingTitle: '酒店体验评价',
+    staffRatingTitle: '员工服务评价',
+    yourRating: '您的评分',
+    writeComment: '请留下您的宝贵意见或建议（可选）...',
+    submitFeedback: '提交评价',
+    thankYouFeedback: '非常感谢您的反馈！您的意见对我们至关重要。',
+    searchStaff: '搜索员工...',
+    allStaffMembers: '全体员工',
+    roleAdmin: '前台 / 管理员',
+    roleCleaner: '保洁员',
+    roleDirector: '店长 / 经理',
+    roleSupervisor: '主管',
+    roleOperator: '话务员',
+    changeStaff: '更改',
   },
   ar: {
     title: 'خدمات الغرف',
@@ -457,6 +629,27 @@ const TRANSLATIONS = {
     tvIssueDesc: 'مشكلة في التلفزيون أو جهاز التحكم',
     roomIssues: 'مشاكل الغرفة',
     backToServices: 'خلف',
+    rateHotel: 'تقييم الفندق',
+    rateHotelDesc: 'قيم غرفتك وتجربة إقامتك معنا (1-5 نجوم)',
+    rateStaff: 'تقييم الموظفين',
+    rateStaffDesc: 'قيم تعامل وخدمة موظفي الفندق',
+    ratingsTitle: 'التقييمات والآراء',
+    selectStaffTitle: 'اختر الموظف',
+    selectStaffDesc: 'اختر الموظف الذي ترغب في تقييمه',
+    hotelRatingTitle: 'تقييم تجربة الفندق',
+    staffRatingTitle: 'تقييم الموظف',
+    yourRating: 'تقييمك',
+    writeComment: 'اكتب ملاحظاتك أو اقتراحاتك...',
+    submitFeedback: 'إرسال التقييم',
+    thankYouFeedback: 'شكراً جزيلاً لتقييمك! رأيك يهمنا جداً.',
+    searchStaff: 'بحث عن موظف...',
+    allStaffMembers: 'جميع الموظفين',
+    roleAdmin: 'الاستقبال / الإدارة',
+    roleCleaner: 'خدمة الغرف / نظافة',
+    roleDirector: 'المدير',
+    roleSupervisor: 'المشرف',
+    roleOperator: 'المشغل',
+    changeStaff: 'تغيير',
   },
   tr: {
     title: 'Oda Servisi',
@@ -479,7 +672,7 @@ const TRANSLATIONS = {
     otherIssueDesc: 'Her türlü sorun ve istek',
     wifiTitle: 'Ücretsiz Wi-Fi',
     wifiCopy: 'Şifreyi Kopyala',
-    copied: 'Kopyalandı!',
+    copied: 'Kopylandı!',
     breakfastTitle: 'Kahvaltı Saatleri',
     breakfastHours: '07:00 - 10:30',
     checkoutTitle: 'Çıkış',
@@ -505,6 +698,27 @@ const TRANSLATIONS = {
     tvIssueDesc: 'TV veya kumanda sorunu',
     roomIssues: 'Oda Sorunları',
     backToServices: 'Geri',
+    rateHotel: 'Oteli Değerlendir',
+    rateHotelDesc: 'Odanızı ve konaklama deneyiminizi puanlayın (1-5 yıldız)',
+    rateStaff: 'Personeli Değerlendir',
+    rateStaffDesc: 'Personelimizin hizmetini ve ilgisini puanlayın',
+    ratingsTitle: 'Yorumlar ve Puanlar',
+    selectStaffTitle: 'Personel Seç',
+    selectStaffDesc: 'Değerlendirmek istediğiniz personeli seçin',
+    hotelRatingTitle: 'Otel Deneyimi Değerlendirme',
+    staffRatingTitle: 'Personel Değerlendirme',
+    yourRating: 'Puanınız',
+    writeComment: 'Görüş veya önerinizi yazın (isteğe bağlı)...',
+    submitFeedback: 'Puanı Gönder',
+    thankYouFeedback: 'Geri bildiriminiz için teşekkürler! Değerlendirmeniz bizim için çok önemli.',
+    searchStaff: 'Personel ara...',
+    allStaffMembers: 'Tüm Personel',
+    roleAdmin: 'Resepsiyon / Danışma',
+    roleCleaner: 'Kat Hizmetleri / Temizlik',
+    roleDirector: 'Müdür',
+    roleSupervisor: 'Süpervizör',
+    roleOperator: 'Operatör',
+    changeStaff: 'Değiştir',
   }
 };
 
@@ -559,6 +773,83 @@ export default function GuestRoomPortal() {
   const [chatInput, setChatInput] = useState('');
   const [sendingChat, setSendingChat] = useState(false);
   const [copiedWifi, setCopiedWifi] = useState(false);
+
+  // Feedback & Rating State
+  const [ratingModalType, setRatingModalType] = useState(null); // null | 'hotel' | 'staff'
+  const [staffList, setStaffList] = useState([]);
+  const [loadingStaff, setLoadingStaff] = useState(false);
+  const [selectedStaff, setSelectedStaff] = useState(null);
+  const [ratingScore, setRatingScore] = useState(5);
+  const [ratingComment, setRatingComment] = useState('');
+  const [submittingFeedback, setSubmittingFeedback] = useState(false);
+  const [staffSearchQuery, setStaffSearchQuery] = useState('');
+
+  // Fetch active staff of branch for guest rating
+  useEffect(() => {
+    if (branchId) {
+      setLoadingStaff(true);
+      axios.get(`/api/guest/staff/${branchId}`)
+        .then(res => {
+          if (res.data?.success) {
+            setStaffList(res.data.data || []);
+          }
+        })
+        .catch(err => console.error('[Staff Fetch Error]', err))
+        .finally(() => setLoadingStaff(false));
+    }
+  }, [branchId]);
+
+  const handleOpenRating = (type, staff = null) => {
+    setRatingModalType(type);
+    setSelectedStaff(staff);
+    setRatingScore(5);
+    setRatingComment('');
+    setStaffSearchQuery('');
+  };
+
+  const handleSubmitFeedback = async (e) => {
+    if (e) e.preventDefault();
+    if (ratingModalType === 'staff' && !selectedStaff) {
+      toast.error(t.selectStaffTitle || 'Iltimos, xodimni tanlang');
+      return;
+    }
+    try {
+      setSubmittingFeedback(true);
+      const res = await axios.post('/api/guest/feedback', {
+        branchId: parseInt(branchId, 10) || 1,
+        roomNumber: hotelInfo?.roomNumber || roomNumber || '101',
+        type: ratingModalType,
+        rating: ratingScore,
+        comment: ratingComment,
+        targetUserId: ratingModalType === 'staff' ? selectedStaff?.id : null,
+        guestLanguage: lang
+      });
+      if (res.data?.success) {
+        toast.success(t.thankYouFeedback, { duration: 4500, icon: '🌟' });
+        setRatingModalType(null);
+        setSelectedStaff(null);
+        setRatingComment('');
+      } else {
+        toast.error(res.data?.message || 'Xatolik yuz berdi');
+      }
+    } catch (err) {
+      console.error('[Feedback Submit Error]', err);
+      toast.error('Bahoni yuborishda xatolik yuz berdi');
+    } finally {
+      setSubmittingFeedback(false);
+    }
+  };
+
+  const getStaffRoleLabel = (role) => {
+    switch (role) {
+      case 'admin': return t.roleAdmin || 'Administrator';
+      case 'cleaner': return t.roleCleaner || 'Tozalik xodimi';
+      case 'director': return t.roleDirector || 'Direktor';
+      case 'supervisor': return t.roleSupervisor || 'Supervayzer';
+      case 'operator': return t.roleOperator || 'Operator';
+      default: return role;
+    }
+  };
 
   const chatContainerRef = useRef(null);
   const t = TRANSLATIONS[lang] || TRANSLATIONS.en;
@@ -956,6 +1247,95 @@ export default function GuestRoomPortal() {
               </div>
             </div>
 
+            {/* ======================================================== */}
+            {/* RATINGS & REVIEWS SECTION */}
+            {/* ======================================================== */}
+            <div className="pt-2">
+              <div className="flex items-center justify-between mb-2 px-1">
+                <h3 className="text-xs font-black text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
+                  <Star size={13} className="text-amber-500 fill-amber-500" />
+                  {t.ratingsTitle || 'Baholash va Fikr-mulohazalar'}
+                </h3>
+              </div>
+
+              <div className="space-y-2.5 mb-3">
+                {/* 1. Rate Hotel Card */}
+                <div
+                  onClick={() => handleOpenRating('hotel')}
+                  className="bg-gradient-to-r from-amber-50 via-white to-amber-50/40 border border-amber-300/80 hover:border-amber-400 p-3.5 rounded-2xl cursor-pointer shadow-xs active:scale-98 transition-all flex items-center justify-between gap-3 group"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-amber-600 to-amber-400 text-white flex items-center justify-center text-xl shadow-sm shrink-0 group-hover:scale-105 transition-transform">
+                      🏨
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-0.5 text-amber-500 mb-0.5">
+                        {[1, 2, 3, 4, 5].map((s) => (
+                          <Star key={s} size={11} className="fill-amber-400 text-amber-400" />
+                        ))}
+                      </div>
+                      <h4 className="text-xs font-bold text-slate-900 truncate group-hover:text-amber-700">
+                        {t.rateHotel}
+                      </h4>
+                      <p className="text-[10px] text-slate-500 line-clamp-1 mt-0.5">
+                        {t.rateHotelDesc}
+                      </p>
+                    </div>
+                  </div>
+                  <span className="px-3 py-1.5 rounded-xl bg-amber-500 group-hover:bg-amber-600 text-white text-xs font-bold shadow-xs shrink-0 flex items-center gap-1">
+                    <Star size={12} className="fill-white" />
+                  </span>
+                </div>
+
+                {/* 2. Rate Staff Card */}
+                <div
+                  onClick={() => handleOpenRating('staff')}
+                  className="bg-gradient-to-r from-blue-50 via-white to-indigo-50/40 border border-blue-200 hover:border-blue-400 p-3.5 rounded-2xl cursor-pointer shadow-xs active:scale-98 transition-all flex items-center justify-between gap-3 group"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-indigo-600 to-blue-500 text-white flex items-center justify-center text-xl shadow-sm shrink-0 group-hover:scale-105 transition-transform">
+                      👥
+                    </div>
+                    <div className="min-w-0">
+                      {/* Avatar preview of staff */}
+                      <div className="flex items-center -space-x-1.5 mb-1">
+                        {staffList.slice(0, 4).map((s, idx) => (
+                          s.photoUrl && s.photoUrl !== 'uploaded_via_base64' ? (
+                            <img
+                              key={s.id || idx}
+                              src={s.photoUrl}
+                              alt={s.name}
+                              className="w-4 h-4 rounded-full object-cover border border-white"
+                              onError={(e) => { e.target.style.display = 'none'; }}
+                            />
+                          ) : (
+                            <div
+                              key={s.id || idx}
+                              className="w-4 h-4 rounded-full bg-indigo-500 text-white text-[8px] font-bold flex items-center justify-center border border-white"
+                            >
+                              {s.name?.[0] || 'U'}
+                            </div>
+                          )
+                        ))}
+                        {staffList.length > 4 && (
+                          <span className="text-[9px] font-bold text-indigo-600 pl-2">+{staffList.length - 4}</span>
+                        )}
+                      </div>
+                      <h4 className="text-xs font-bold text-slate-900 truncate group-hover:text-indigo-700">
+                        {t.rateStaff}
+                      </h4>
+                      <p className="text-[10px] text-slate-500 line-clamp-1 mt-0.5">
+                        {t.rateStaffDesc}
+                      </p>
+                    </div>
+                  </div>
+                  <span className="px-3 py-1.5 rounded-xl bg-indigo-600 group-hover:bg-indigo-700 text-white text-xs font-bold shadow-xs shrink-0 flex items-center gap-1">
+                    <User size={12} />
+                  </span>
+                </div>
+              </div>
+            </div>
+
             {/* Quick Info Footer Pills */}
 
             <div className="pt-1">
@@ -1205,6 +1585,290 @@ export default function GuestRoomPortal() {
                   </button>
                 </div>
               </form>
+            </div>
+          </div>
+        )}
+
+        {/* ======================================================== */}
+        {/* HOTEL RATING MODAL */}
+        {/* ======================================================== */}
+        {ratingModalType === 'hotel' && (
+          <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 animate-fade-in">
+            <div className="w-full max-w-md bg-white border border-slate-200 rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+              <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                  <span>🏨</span> {t.hotelRatingTitle}
+                </h3>
+                <button
+                  onClick={() => setRatingModalType(null)}
+                  className="w-7 h-7 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center text-xs font-bold transition-colors"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div className="text-center pt-2 pb-1">
+                <p className="text-xs text-slate-500">{t.rateHotelDesc}</p>
+                
+                {/* Interactive 5 Stars */}
+                <div className="flex items-center justify-center gap-2 my-3">
+                  {[1, 2, 3, 4, 5].map((star) => (
+                    <button
+                      key={star}
+                      type="button"
+                      onClick={() => setRatingScore(star)}
+                      className="p-1 transition-transform active:scale-125 hover:scale-110 focus:outline-none"
+                    >
+                      <Star
+                        size={34}
+                        className={`${
+                          star <= ratingScore
+                            ? 'text-amber-400 fill-amber-400 filter drop-shadow-sm'
+                            : 'text-slate-200'
+                        } transition-colors`}
+                      />
+                    </button>
+                  ))}
+                </div>
+                <p className="text-xs font-black text-amber-600">
+                  {ratingScore === 5 ? '⭐⭐⭐⭐⭐ A\'lo!' :
+                   ratingScore === 4 ? '⭐⭐⭐⭐ Yaxshi' :
+                   ratingScore === 3 ? '⭐⭐⭐ Qoniqarli' :
+                   ratingScore === 2 ? '⭐⭐ Yomon' : '⭐ Juda yomon'}
+                </p>
+              </div>
+
+              <form onSubmit={handleSubmitFeedback} className="space-y-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                    {t.writeComment}
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={ratingComment}
+                    onChange={(e) => setRatingComment(e.target.value)}
+                    placeholder={t.writeComment}
+                    maxLength={600}
+                    className="w-full bg-slate-50 border border-slate-300 focus:border-amber-500 rounded-2xl p-3 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none transition-colors resize-none"
+                  />
+                </div>
+
+                <div className="pt-2 flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setRatingModalType(null)}
+                    className="flex-1 py-2.5 rounded-xl bg-slate-100 text-slate-700 font-bold text-xs hover:bg-slate-200 active:scale-95 transition-all"
+                  >
+                    Bekor qilish
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={submittingFeedback}
+                    className="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs shadow-sm active:scale-95 transition-all disabled:opacity-40 flex items-center justify-center gap-1.5"
+                  >
+                    {submittingFeedback ? (
+                      <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                    ) : (
+                      t.submitFeedback
+                    )}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* ======================================================== */}
+        {/* STAFF RATING MODAL */}
+        {/* ======================================================== */}
+        {ratingModalType === 'staff' && (
+          <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 animate-fade-in">
+            <div className="w-full max-w-md bg-white border border-slate-200 rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl space-y-4 max-h-[92vh] flex flex-col">
+              <div className="flex items-center justify-between pb-2 border-b border-slate-100 shrink-0">
+                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 truncate">
+                  <span>👥</span> {t.staffRatingTitle}
+                </h3>
+                <button
+                  onClick={() => {
+                    setRatingModalType(null);
+                    setSelectedStaff(null);
+                  }}
+                  className="w-7 h-7 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center text-xs font-bold transition-colors shrink-0"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div className="overflow-y-auto flex-1 space-y-4 pr-0.5">
+                {!selectedStaff ? (
+                  <div>
+                    <div className="mb-3">
+                      <p className="text-xs font-bold text-slate-800">{t.selectStaffTitle}</p>
+                      <p className="text-[11px] text-slate-500">{t.selectStaffDesc}</p>
+                    </div>
+
+                    {/* Staff Search */}
+                    <div className="relative mb-3">
+                      <input
+                        type="text"
+                        value={staffSearchQuery}
+                        onChange={(e) => setStaffSearchQuery(e.target.value)}
+                        placeholder={t.searchStaff}
+                        className="w-full bg-slate-50 border border-slate-200 focus:border-indigo-500 rounded-xl pl-8 pr-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none"
+                      />
+                      <Search size={14} className="absolute left-2.5 top-2.5 text-slate-400" />
+                    </div>
+
+                    {/* Staff List Grid */}
+                    <div className="space-y-2 max-h-[55vh] overflow-y-auto">
+                      {staffList
+                        .filter(s => !staffSearchQuery || s.name?.toLowerCase().includes(staffSearchQuery.toLowerCase()))
+                        .map((staff) => (
+                          <div
+                            key={staff.id}
+                            onClick={() => setSelectedStaff(staff)}
+                            className="flex items-center justify-between p-3 rounded-2xl border border-slate-200 hover:border-indigo-400 hover:bg-indigo-50/40 cursor-pointer transition-all active:scale-98 group shadow-xs"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              {staff.photoUrl && staff.photoUrl !== 'uploaded_via_base64' ? (
+                                <img
+                                  src={staff.photoUrl}
+                                  alt={staff.name}
+                                  className="w-12 h-12 rounded-full object-cover border-2 border-indigo-200 group-hover:border-indigo-500 shadow-sm shrink-0"
+                                  onError={(e) => { e.target.style.display = 'none'; }}
+                                />
+                              ) : (
+                                <div className="w-12 h-12 rounded-full bg-gradient-to-tr from-indigo-500 to-indigo-700 text-white font-black text-sm flex items-center justify-center shadow-sm shrink-0">
+                                  {staff.name?.[0] || 'U'}
+                                </div>
+                              )}
+                              <div className="min-w-0">
+                                <h4 className="text-xs font-bold text-slate-900 group-hover:text-indigo-700 truncate">
+                                  {staff.name}
+                                </h4>
+                                <span className="inline-block px-2 py-0.5 mt-0.5 rounded-full text-[10px] font-semibold bg-slate-100 group-hover:bg-indigo-100 text-slate-600 group-hover:text-indigo-800">
+                                  {getStaffRoleLabel(staff.role)}
+                                </span>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              className="px-3 py-1.5 rounded-xl bg-indigo-50 group-hover:bg-indigo-600 text-indigo-700 group-hover:text-white text-xs font-bold transition-colors shrink-0"
+                            >
+                              Baho berish
+                            </button>
+                          </div>
+                        ))}
+                      {staffList.length === 0 && (
+                        <div className="text-center py-8 text-xs text-slate-400">
+                          {loadingStaff ? 'Xodimlar ro\'yxati yuklanmoqda...' : 'Xodimlar topilmadi'}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <form onSubmit={handleSubmitFeedback} className="space-y-4">
+                    {/* Selected Staff Card Header */}
+                    <div className="bg-indigo-50/70 border border-indigo-200/80 rounded-2xl p-3 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        {selectedStaff.photoUrl && selectedStaff.photoUrl !== 'uploaded_via_base64' ? (
+                          <img
+                            src={selectedStaff.photoUrl}
+                            alt={selectedStaff.name}
+                            className="w-12 h-12 rounded-full object-cover border-2 border-indigo-500 shadow-sm shrink-0"
+                            onError={(e) => { e.target.style.display = 'none'; }}
+                          />
+                        ) : (
+                          <div className="w-12 h-12 rounded-full bg-gradient-to-tr from-indigo-500 to-indigo-700 text-white font-black text-sm flex items-center justify-center shadow-sm shrink-0">
+                            {selectedStaff.name?.[0] || 'U'}
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <h4 className="text-xs font-black text-indigo-950 truncate">
+                            {selectedStaff.name}
+                          </h4>
+                          <p className="text-[10px] text-indigo-700 font-medium">
+                            {getStaffRoleLabel(selectedStaff.role)}
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedStaff(null)}
+                        className="text-[11px] font-bold text-indigo-600 hover:text-indigo-800 px-2 py-1 rounded-lg hover:bg-white/80 transition-colors shrink-0"
+                      >
+                        {t.changeStaff || 'O\'zgartirish'}
+                      </button>
+                    </div>
+
+                    {/* Interactive 5 Stars */}
+                    <div className="text-center pt-1 pb-1">
+                      <p className="text-xs text-slate-500">{t.yourRating}</p>
+                      <div className="flex items-center justify-center gap-2 my-2.5">
+                        {[1, 2, 3, 4, 5].map((star) => (
+                          <button
+                            key={star}
+                            type="button"
+                            onClick={() => setRatingScore(star)}
+                            className="p-1 transition-transform active:scale-125 hover:scale-110 focus:outline-none"
+                          >
+                            <Star
+                              size={34}
+                              className={`${
+                                star <= ratingScore
+                                  ? 'text-amber-400 fill-amber-400 filter drop-shadow-sm'
+                                  : 'text-slate-200'
+                              } transition-colors`}
+                            />
+                          </button>
+                        ))}
+                      </div>
+                      <p className="text-xs font-black text-amber-600">
+                        {ratingScore === 5 ? '⭐⭐⭐⭐⭐ A\'lo xizmat!' :
+                         ratingScore === 4 ? '⭐⭐⭐⭐ Yaxshi xizmat' :
+                         ratingScore === 3 ? '⭐⭐⭐ O\'rtacha' :
+                         ratingScore === 2 ? '⭐⭐ Qoniqarsiz' : '⭐ Yomon'}
+                      </p>
+                    </div>
+
+                    {/* Comment */}
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                        {t.writeComment}
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={ratingComment}
+                        onChange={(e) => setRatingComment(e.target.value)}
+                        placeholder={t.writeComment}
+                        maxLength={600}
+                        className="w-full bg-slate-50 border border-slate-300 focus:border-indigo-500 rounded-2xl p-3 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none transition-colors resize-none"
+                      />
+                    </div>
+
+                    <div className="pt-2 flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedStaff(null)}
+                        className="flex-1 py-2.5 rounded-xl bg-slate-100 text-slate-700 font-bold text-xs hover:bg-slate-200 active:scale-95 transition-all"
+                      >
+                        Orqaga
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={submittingFeedback}
+                        className="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-sm active:scale-95 transition-all disabled:opacity-40 flex items-center justify-center gap-1.5"
+                      >
+                        {submittingFeedback ? (
+                          <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                        ) : (
+                          t.submitFeedback
+                        )}
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
             </div>
           </div>
         )}

@@ -297,7 +297,11 @@ router.delete('/:id', authenticate, authorize('owner', 'hr'), async (req, res) =
 // GET /api/users/hr-stats - HR Dashboard statistikasi
 router.get('/hr-stats', authenticate, authorize('owner', 'director', 'supervisor', 'hr'), async (req, res) => {
   try {
-    const where = { companyId: req.user.companyId, role: { notIn: ['owner', 'superadmin'] } };
+    const where = {
+      companyId: req.user.companyId,
+      isActive: true,
+      role: { notIn: ['owner', 'superadmin', 'investor'] }
+    };
     if (req.user.role === 'director') where.branchId = req.user.branchId;
 
     const rawStaff = await prisma.user.findMany({
@@ -323,26 +327,27 @@ router.get('/hr-stats', authenticate, authorize('owner', 'director', 'supervisor
       }
     });
 
+    const activeStaff = allStaff;
     const total = allStaff.length;
-    const active = allStaff.filter(u => u.isActive).length;
-    const inactive = total - active;
+    const active = allStaff.length;
+    const inactive = 0;
 
-    // Branches and Roles count
-    const uniqueBranches = new Set(allStaff.map(u => u.branch?.id).filter(Boolean)).size;
-    const uniqueRoles = new Set(allStaff.map(u => u.role)).size;
+    // Branches and Roles count (faol xodimlar bo'yicha)
+    const uniqueBranches = new Set(activeStaff.map(u => u.branch?.id).filter(Boolean)).size;
+    const uniqueRoles = new Set(activeStaff.map(u => u.role)).size;
 
-    // Avg Experience (based on createdAt for now)
+    // Avg Experience (based on active staff)
     const now = new Date();
     let totalMonthsExp = 0;
-    allStaff.forEach(u => {
+    activeStaff.forEach(u => {
       const ms = now - new Date(u.createdAt);
       totalMonthsExp += ms / (1000 * 60 * 60 * 24 * 30);
     });
-    const avgExperience = total > 0 ? (totalMonthsExp / 12 / total).toFixed(1) : 0;
+    const avgExperience = active > 0 ? (totalMonthsExp / 12 / active).toFixed(1) : 0;
 
-    // Age distribution
+    // Age distribution (faol xodimlar bo'yicha)
     const ageDist = { under25: 0, from25to35: 0, from35to55: 0, over55: 0 };
-    allStaff.forEach(u => {
+    activeStaff.forEach(u => {
       if (u.birthDate) {
         const age = now.getFullYear() - new Date(u.birthDate).getFullYear();
         if (age < 25) ageDist.under25++;
@@ -352,25 +357,25 @@ router.get('/hr-stats', authenticate, authorize('owner', 'director', 'supervisor
       }
     });
 
-    // Gender distribution (ensuring male + female + other === total)
+    // Gender distribution (faqat faol xodimlar bo'yicha)
     const genderDist = { male: 0, female: 0, other: 0 };
-    allStaff.forEach(u => {
+    activeStaff.forEach(u => {
       if (u.gender === 'male' || u.gender === 'Erkak') genderDist.male++;
       else if (u.gender === 'female' || u.gender === 'Ayol') genderDist.female++;
       else genderDist.other++;
     });
 
-    // Profile completion
+    // Profile completion (faol xodimlar bo'yicha)
     const profile = {
-      telegram: allStaff.filter(u => !!u.telegram).length,
-      phone: allStaff.filter(u => !!u.phone).length,
-      photo: allStaff.filter(u => !!u.photoUrl).length,
+      telegram: activeStaff.filter(u => !!u.telegram).length,
+      phone: activeStaff.filter(u => !!u.phone).length,
+      photo: activeStaff.filter(u => !!u.photoUrl).length,
       email: 0 // Optional per user request
     };
 
-    // Role breakdown
+    // Role breakdown (faol xodimlar bo'yicha)
     const byRole = {};
-    allStaff.forEach(u => {
+    activeStaff.forEach(u => {
       byRole[u.role] = (byRole[u.role] || 0) + 1;
     });
 
@@ -383,15 +388,16 @@ router.get('/hr-stats', authenticate, authorize('owner', 'director', 'supervisor
       if (u.isActive) byBranch[branchName].active++;
     });
 
-    // New this month
+    // New this month (faol)
     const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-    const newThisMonth = allStaff.filter(u => new Date(u.createdAt) >= monthStart).length;
+    const newThisMonth = activeStaff.filter(u => new Date(u.createdAt) >= monthStart).length;
 
-    // Upcoming birthdays (next 30 days) - Deduplicated per person
+    // Upcoming birthdays (next 30 days) - Deduplicated per person (Faqat faol xodimlar)
     const upcomingBirthdays = [];
     const seenBirthdayPersons = new Set();
 
     allStaff.forEach(u => {
+      if (!u.isActive) return; // Nofaol xodimlar chiqmasin
       if (u.birthDate) {
         const normName = (u.name || '').trim().toLowerCase().replace(/\s+/g, ' ');
         const phone = (u.phone || '').trim();

@@ -205,6 +205,8 @@ router.get('/', authenticate, async (req, res) => {
     const formattedLeads = leads.map(l => ({
       id: `Lead #${l.id}`,
       dbId: l.id,
+      branchId: l.branchId,
+      branch: l.branch,
       name: l.name,
       phone: l.phone,
       region: l.region,
@@ -238,14 +240,14 @@ router.get('/', authenticate, async (req, res) => {
 router.post('/', authenticate, async (req, res) => {
   try {
     const companyId = req.user.companyId || 1;
-    const { name, phone, region, tag, source, roomType, checkIn, checkOut, notes, revenue, stage } = req.body;
+    const { name, phone, region, tag, source, roomType, checkIn, checkOut, notes, revenue, stage, branchId } = req.body;
 
     const lead = await prisma.lead.create({
       data: {
         companyId,
-        branchId: req.user.branchId || null,
+        branchId: branchId ? parseInt(branchId) : (req.user.branchId || null),
         name: name || 'Yangi Mijoz',
-        phone: phone || '+998',
+        phone: phone ? phone.trim() : '',
         region: region || 'toshkent_shaxri',
         tag: tag || null,
         source: source || "Qo'lda kiritildi (Operator)",
@@ -256,12 +258,17 @@ router.post('/', authenticate, async (req, res) => {
         revenue: parseFloat(revenue) || 0,
         stage: stage || 'new',
         assignedToId: req.user.id
+      },
+      include: {
+        branch: { select: { id: true, name: true } }
       }
     });
 
     const leadFormatted = {
       id: `Lead #${lead.id}`,
       dbId: lead.id,
+      branchId: lead.branchId,
+      branch: lead.branch,
       name: lead.name,
       phone: lead.phone,
       region: lead.region,
@@ -294,7 +301,7 @@ router.post('/', authenticate, async (req, res) => {
 router.patch('/:id', authenticate, async (req, res) => {
   try {
     const leadId = parseInt(req.params.id.replace('Lead #', ''));
-    const { stage, notes, revenue, name, phone, region, taskStatus, taskText } = req.body;
+    const { stage, notes, revenue, name, phone, region, taskStatus, taskText, branchId } = req.body;
 
     const dataToUpdate = {};
     if (stage !== undefined) dataToUpdate.stage = stage;
@@ -305,15 +312,17 @@ router.patch('/:id', authenticate, async (req, res) => {
     if (region !== undefined) dataToUpdate.region = region;
     if (taskStatus !== undefined) dataToUpdate.taskStatus = taskStatus;
     if (taskText !== undefined) dataToUpdate.taskText = taskText;
+    if (branchId !== undefined) dataToUpdate.branchId = branchId ? parseInt(branchId) : null;
 
     const updated = await prisma.lead.update({
       where: { id: leadId },
-      data: dataToUpdate
+      data: dataToUpdate,
+      include: { branch: { select: { id: true, name: true } } }
     });
 
     const io = req.app.get('io');
     if (io) {
-      io.emit('lead_updated', { id: `Lead #${updated.id}`, dbId: updated.id, ...dataToUpdate });
+      io.emit('lead_updated', { id: `Lead #${updated.id}`, dbId: updated.id, ...dataToUpdate, branch: updated.branch });
     }
 
     res.json({ success: true, data: updated });
@@ -384,7 +393,10 @@ router.get('/stats', authenticate, async (req, res) => {
     const monthlyLeadsData = await Promise.all(monthlyPromises);
 
     // 1. Leads by Stage
-    const leads = await prisma.lead.findMany({ where: whereTime });
+    const leads = await prisma.lead.findMany({ 
+      where: whereTime,
+      include: { branch: { select: { id: true, name: true } } }
+    });
     const totalLeads = leads.length;
     const bookedLeads = leads.filter(l => ['booked', 'sold', 'repeat_sale'].includes(l.stage));
     const bookedCount = bookedLeads.length;
@@ -456,6 +468,84 @@ router.get('/stats', authenticate, async (req, res) => {
       percent: totalLeads > 0 ? Math.round((sources[name] / totalLeads) * 100) : 0
     }));
 
+    // 4. Branch Breakdown (Faqat sotuv bo'lgan lidlar kesimida)
+    const soldLeads = leads.filter(l => ['sold', 'repeat_sale'].includes(l.stage));
+    const totalSoldLeads = soldLeads.length;
+    const branchMap = {};
+    const branchRevMap = {};
+    soldLeads.forEach(l => {
+      const bName = l.branch?.name || (l.branchId ? `Filial #${l.branchId}` : "Filial belgilanmagan");
+      branchMap[bName] = (branchMap[bName] || 0) + 1;
+      branchRevMap[bName] = (branchRevMap[bName] || 0) + (l.revenue || 0);
+    });
+
+    const branchBreakdown = Object.keys(branchMap).map(name => ({
+      name,
+      count: branchMap[name],
+      revenue: branchRevMap[name] || 0,
+      percent: totalSoldLeads > 0 ? Math.round((branchMap[name] / totalSoldLeads) * 100) : 0
+    })).sort((a, b) => b.count - a.count);
+
+    // 5. Daily Leads Breakdown by Source (Kunbay Lidlar Taqsimoti va O'rtacha Kunlik Ko'rsatkichlar)
+    const targetMonth = (month !== undefined && month !== '') ? parseInt(month) : now.getMonth();
+    const daysInMonth = new Date(targetYear, targetMonth + 1, 0).getDate();
+    const daysElapsed = (targetYear === now.getFullYear() && targetMonth === now.getMonth())
+      ? Math.min(daysInMonth, now.getDate())
+      : daysInMonth;
+
+    const dailyBreakdown = [];
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dayStr = String(d).padStart(2, '0');
+      const monthStr = String(targetMonth + 1).padStart(2, '0');
+      dailyBreakdown.push({
+        day: d,
+        label: `${d}-${monthNames[targetMonth]}`,
+        date: `${dayStr}.${monthStr}.${targetYear}`,
+        metaAds: 0,
+        ai: 0,
+        operator: 0,
+        other: 0,
+        total: 0
+      });
+    }
+
+    leads.forEach(l => {
+      const tzDate = new Date(l.createdAt.getTime() + 5 * 3600 * 1000);
+      const lDay = tzDate.getUTCDate();
+      const lMonth = tzDate.getUTCMonth();
+      const lYear = tzDate.getUTCFullYear();
+
+      if (lYear === targetYear && lMonth === targetMonth && lDay >= 1 && lDay <= daysInMonth) {
+        const entry = dailyBreakdown[lDay - 1];
+        const s = (l.source || '').toLowerCase();
+        if (s.includes('meta') || s.includes('direct') || s.includes('ads')) {
+          entry.metaAds++;
+        } else if (s.includes('ai')) {
+          entry.ai++;
+        } else if (s.includes('operator') || s.includes("qo'lda")) {
+          entry.operator++;
+        } else {
+          entry.other++;
+        }
+        entry.total++;
+      }
+    });
+
+    const safeDays = Math.max(1, daysElapsed);
+    const totalMonthLeads = leads.length;
+    const totalMetaAds = dailyBreakdown.reduce((sum, d) => sum + d.metaAds, 0);
+    const totalAi = dailyBreakdown.reduce((sum, d) => sum + d.ai, 0);
+    const totalOperator = dailyBreakdown.reduce((sum, d) => sum + d.operator, 0);
+
+    const dailyAverage = {
+      daysElapsed: safeDays,
+      totalDays: daysInMonth,
+      totalAvg: parseFloat((totalMonthLeads / safeDays).toFixed(1)),
+      metaAdsAvg: parseFloat((totalMetaAds / safeDays).toFixed(1)),
+      aiAvg: parseFloat((totalAi / safeDays).toFixed(1)),
+      operatorAvg: parseFloat((totalOperator / safeDays).toFixed(1))
+    };
+
     // Target Revenue (Default target: 25,000,000 UZS)
     const targetRevenue = 25000000;
     const targetProgress = Math.min(100, Math.round((totalRevenue / targetRevenue) * 100));
@@ -471,9 +561,13 @@ router.get('/stats', authenticate, async (req, res) => {
         convRate: `${convRate}%`,
         noAnswer: noAnswerCount,
         totalLeads,
+        totalSoldLeads,
         targetRevenue,
         targetProgress,
         sourceBreakdown,
+        branchBreakdown,
+        dailyBreakdown,
+        dailyAverage,
         monthlyLeads: monthlyLeadsData
       }
     });
@@ -560,8 +654,8 @@ router.get('/calls', authenticate, async (req, res) => {
           const targetPhone = isOutbound ? dst : src;
           const cleanPhone = (targetPhone || '').replace(/\D/g, '');
 
-          // Exclude synthetic developer test patterns
-          if (!cleanPhone || cleanPhone.length < 7 || cleanPhone.startsWith('000') || cleanPhone === '1234567' || cleanPhone === '901234567') {
+          // Exclude synthetic developer test patterns and executive/owner private calls
+          if (!cleanPhone || cleanPhone.length < 7 || cleanPhone.startsWith('000') || cleanPhone === '1234567' || cleanPhone === '901234567' || cleanPhone.includes('977183925')) {
             continue;
           }
 

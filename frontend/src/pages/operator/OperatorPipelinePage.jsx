@@ -16,8 +16,12 @@ import {
   Headset, 
   RefreshCw,
   Sparkles,
-  Filter
-, Loader2 } from 'lucide-react';
+  Filter,
+  Check,
+  Building2,
+  ChevronLeft,
+  ChevronRight,
+  Loader2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../../lib/api';
 import { io } from 'socket.io-client';
@@ -48,7 +52,7 @@ const getInitials = (name) => {
 
 const formatPhone = (phone) => {
   const cleaned = cleanText(phone, '');
-  if (!cleaned || cleaned === '+998') return '+998 (90) 123-45-67';
+  if (!cleaned || cleaned === '+998' || cleaned === '-') return "Raqam kiritilmagan";
   return cleaned;
 };
 
@@ -107,6 +111,11 @@ export default function OperatorPipelinePage() {
   const [newNoteText, setNewNoteText] = useState('');
   const [modalRecordings, setModalRecordings] = useState([]);
   const [loadingRecordings, setLoadingRecordings] = useState(false);
+  const [revenueInput, setRevenueInput] = useState('');
+  const [isSavingRevenue, setIsSavingRevenue] = useState(false);
+
+  // Branches state
+  const [branches, setBranches] = useState([]);
 
   // Fast Lead Creation Modal State
   const [showAddLeadModal, setShowAddLeadModal] = useState(false);
@@ -116,6 +125,7 @@ export default function OperatorPipelinePage() {
     phone: '',
     roomType: 'Standard',
     region: 'Toshkent',
+    branchId: '',
     checkIn: '',
     checkOut: '',
     notes: '',
@@ -125,6 +135,88 @@ export default function OperatorPipelinePage() {
   // Drag & Drop State
   const [draggedLeadId, setDraggedLeadId] = useState(null);
   const [dragOverStage, setDragOverStage] = useState(null);
+
+  // Auto-scroll horizontal engine refs
+  const scrollContainerRef = useRef(null);
+  const autoScrollAnimRef = useRef(null);
+  const scrollSpeedRef = useRef(0);
+
+  const startAutoScroll = () => {
+    if (autoScrollAnimRef.current) return;
+    const step = () => {
+      if (scrollContainerRef.current && scrollSpeedRef.current !== 0) {
+        scrollContainerRef.current.scrollLeft += scrollSpeedRef.current;
+        autoScrollAnimRef.current = requestAnimationFrame(step);
+      } else {
+        stopAutoScroll();
+      }
+    };
+    autoScrollAnimRef.current = requestAnimationFrame(step);
+  };
+
+  const stopAutoScroll = () => {
+    if (autoScrollAnimRef.current) {
+      cancelAnimationFrame(autoScrollAnimRef.current);
+      autoScrollAnimRef.current = null;
+    }
+    scrollSpeedRef.current = 0;
+  };
+
+  const scrollBoard = (offset) => {
+    if (scrollContainerRef.current) {
+      scrollContainerRef.current.scrollBy({ left: offset, behavior: 'smooth' });
+    }
+  };
+
+  // Horizontal Auto-scroll when dragging leads towards screen edges
+  useEffect(() => {
+    if (!draggedLeadId) {
+      stopAutoScroll();
+      return;
+    }
+
+    const handleGlobalDragOver = (e) => {
+      if (!scrollContainerRef.current) return;
+      const container = scrollContainerRef.current;
+      const rect = container.getBoundingClientRect();
+      const x = e.clientX;
+      const edgeZone = 160; // 160px threshold from sides
+      const maxSpeed = 28;  // fast & smooth pixels per frame
+
+      if (x >= rect.right - edgeZone) {
+        // Dragging near or past right edge -> scroll right
+        const overflow = Math.max(0, x - rect.right);
+        const inside = Math.min(edgeZone, Math.max(0, x - (rect.right - edgeZone)));
+        const factor = Math.min(1.5, (inside + overflow) / edgeZone);
+        scrollSpeedRef.current = Math.round(Math.max(8, factor * maxSpeed));
+        startAutoScroll();
+      } else if (x <= rect.left + edgeZone) {
+        // Dragging near or past left edge -> scroll left
+        const overflow = Math.max(0, rect.left - x);
+        const inside = Math.min(edgeZone, Math.max(0, (rect.left + edgeZone) - x));
+        const factor = Math.min(1.5, (inside + overflow) / edgeZone);
+        scrollSpeedRef.current = -Math.round(Math.max(8, factor * maxSpeed));
+        startAutoScroll();
+      } else {
+        stopAutoScroll();
+      }
+    };
+
+    const handleGlobalDragEnd = () => {
+      stopAutoScroll();
+    };
+
+    window.addEventListener('dragover', handleGlobalDragOver);
+    window.addEventListener('dragend', handleGlobalDragEnd);
+    window.addEventListener('drop', handleGlobalDragEnd);
+
+    return () => {
+      window.removeEventListener('dragover', handleGlobalDragOver);
+      window.removeEventListener('dragend', handleGlobalDragEnd);
+      window.removeEventListener('drop', handleGlobalDragEnd);
+      stopAutoScroll();
+    };
+  }, [draggedLeadId]);
 
   // Use Global SIP Context
   const {
@@ -176,6 +268,11 @@ export default function OperatorPipelinePage() {
 
   useEffect(() => {
     fetchLeads();
+    api.get('/branches')
+      .then(res => {
+        if (res.data?.success) setBranches(res.data.data);
+      })
+      .catch(err => console.error('Error fetching branches:', err));
   }, []);
 
   // Real-time Socket.io listener
@@ -226,6 +323,7 @@ export default function OperatorPipelinePage() {
   const handleDrop = (e, stageKey) => {
     e.preventDefault();
     setDragOverStage(null);
+    stopAutoScroll();
     const leadId = e.dataTransfer.getData('text/plain') || draggedLeadId;
     if (leadId) {
       moveLeadStage(leadId, stageKey);
@@ -292,6 +390,90 @@ export default function OperatorPipelinePage() {
       setModalRecordings([]);
     }
   }, [activeLeadModal?.phone, activeLeadModal?.id]);
+
+  useEffect(() => {
+    if (activeLeadModal) {
+      const rev = activeLeadModal.revenue;
+      setRevenueInput(rev !== undefined && rev !== null && rev !== 0 ? String(rev) : '');
+    } else {
+      setRevenueInput('');
+    }
+  }, [activeLeadModal?.id, activeLeadModal?.dbId]);
+
+  const handleRevenueChange = (val) => {
+    const rawDigits = val.replace(/\D/g, '');
+    setRevenueInput(rawDigits);
+  };
+
+  const handleSaveRevenue = async () => {
+    if (!activeLeadModal || isSavingRevenue) return;
+    const numRevenue = parseFloat(revenueInput) || 0;
+    if (Number(activeLeadModal.revenue || 0) === numRevenue) return;
+
+    setIsSavingRevenue(true);
+    const newTimelineItem = {
+      id: Date.now(),
+      type: 'status',
+      text: `Taxminiy summa belgilandi: ${numRevenue.toLocaleString()} so'm`,
+      time: 'Hozir'
+    };
+
+    const updatedTimeline = [newTimelineItem, ...(activeLeadModal.timeline || [])];
+    const updatedLead = {
+      ...activeLeadModal,
+      revenue: numRevenue,
+      timeline: updatedTimeline
+    };
+
+    setActiveLeadModal(updatedLead);
+    setLeads(prev => prev.map(l => (l.id === activeLeadModal.id || l.dbId === activeLeadModal.dbId) ? updatedLead : l));
+
+    try {
+      const dbId = activeLeadModal.dbId || activeLeadModal.id;
+      const cleanId = String(dbId).replace('Lead #', '');
+      await api.patch(`/leads/${cleanId}`, { revenue: numRevenue });
+      toast.success(`Taxminiy summa saqlandi: ${numRevenue.toLocaleString()} so'm`);
+    } catch (err) {
+      console.error('Error saving revenue:', err);
+      toast.error("Summani saqlashda xatolik yuz berdi");
+    } finally {
+      setIsSavingRevenue(false);
+    }
+  };
+
+  const handleBranchChange = async (newBranchId) => {
+    if (!activeLeadModal) return;
+    const bId = newBranchId ? parseInt(newBranchId) : null;
+    const selectedBranch = branches.find(b => b.id === bId) || null;
+    const branchName = selectedBranch ? selectedBranch.name : 'Tanlanmagan';
+
+    const newTimelineItem = {
+      id: Date.now(),
+      type: 'status',
+      text: `Filial biriktirildi: ${branchName}`,
+      time: 'Hozir'
+    };
+
+    const updatedLead = {
+      ...activeLeadModal,
+      branchId: bId,
+      branch: selectedBranch,
+      timeline: [newTimelineItem, ...(activeLeadModal.timeline || [])]
+    };
+
+    setActiveLeadModal(updatedLead);
+    setLeads(prev => prev.map(l => (l.id === activeLeadModal.id || l.dbId === activeLeadModal.dbId) ? updatedLead : l));
+
+    try {
+      const dbId = activeLeadModal.dbId || activeLeadModal.id;
+      const cleanId = String(dbId).replace('Lead #', '');
+      await api.patch(`/leads/${cleanId}`, { branchId: bId });
+      toast.success(`Filial saqlandi: ${branchName}`);
+    } catch (err) {
+      console.error('Error saving branch:', err);
+      toast.error("Filialni saqlashda xatolik yuz berdi");
+    }
+  };
 
   const cleanPhoneForDial = (phone) => {
     if (!phone) return '';
@@ -401,8 +583,8 @@ export default function OperatorPipelinePage() {
 
   const handleCreateLead = async (e) => {
     e.preventDefault();
-    if (!newLeadForm.name || !newLeadForm.phone) {
-      toast.error("Ism va telefon raqami majburiy!");
+    if (!newLeadForm.name) {
+      toast.error("Mijoz ismi kiritilishi shart!");
       return;
     }
 
@@ -416,13 +598,14 @@ export default function OperatorPipelinePage() {
         checkOut: newLeadForm.checkOut,
         notes: newLeadForm.notes,
         revenue: newLeadForm.revenue,
-        stage: targetStageForNewLead
+        stage: targetStageForNewLead,
+        branchId: newLeadForm.branchId ? parseInt(newLeadForm.branchId) : null
       });
 
       if (res.data?.success) {
         setLeads(prev => [res.data.data, ...prev]);
         setShowAddLeadModal(false);
-        setNewLeadForm({ name: '', phone: '', roomType: 'Standard', region: 'Toshkent', checkIn: '', checkOut: '', notes: '', revenue: 400000 });
+        setNewLeadForm({ name: '', phone: '', roomType: 'Standard', region: 'Toshkent', branchId: '', checkIn: '', checkOut: '', notes: '', revenue: 400000 });
         toast.success('Yangi Lid kiritildi!');
       }
     } catch (err) {
@@ -460,13 +643,32 @@ export default function OperatorPipelinePage() {
           </div>
         </div>
 
-        {/* Center: Total Deals & Total Revenue */}
+        {/* Center: Total Deals & Total Revenue & Quick Scroll Buttons */}
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-600 shadow-2xs">
             <span className="w-2 h-2 rounded-full bg-blue-500 animate-pulse" />
             <span>Jami: <strong className="text-slate-900 font-extrabold">{leads.length}</strong> ta lid</span>
             <span className="text-slate-300">|</span>
             <span><strong className="text-emerald-600 font-extrabold">{totalDealsSum.toLocaleString()}</strong> so'm</span>
+          </div>
+
+          <div className="flex items-center gap-1 bg-white border border-slate-200 p-0.5 rounded-xl shadow-2xs">
+            <button
+              type="button"
+              onClick={() => scrollBoard(-450)}
+              className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-all"
+              title="Chapga surish"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollBoard(450)}
+              className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-all"
+              title="O'ngga surish"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
           </div>
         </div>
 
@@ -508,7 +710,14 @@ export default function OperatorPipelinePage() {
           </div>
         </div>
       ) : (
-        <div className="flex-1 p-4 overflow-x-auto custom-scrollbar flex items-stretch">
+        <div 
+          ref={scrollContainerRef}
+          onDragOver={(e) => {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+          }}
+          className="flex-1 p-4 overflow-x-auto custom-scrollbar flex items-stretch"
+        >
           <div className="flex gap-4 items-stretch min-w-max h-full pb-1">
             {stages.map((stage) => {
               const { count, sum } = getStageTotal(stage.key);
@@ -576,7 +785,7 @@ export default function OperatorPipelinePage() {
                           key={lead.id || lead.dbId}
                           draggable={true}
                           onDragStart={(e) => handleDragStart(e, lead.id || lead.dbId)}
-                          onDragEnd={() => { setDraggedLeadId(null); setDragOverStage(null); }}
+                          onDragEnd={() => { setDraggedLeadId(null); setDragOverStage(null); stopAutoScroll(); }}
                           onClick={() => setActiveLeadModal(lead)}
                           className={`bg-white hover:bg-slate-50/90 border rounded-2xl p-4 shadow-xs hover:shadow-md cursor-grab active:cursor-grabbing transition-all space-y-2.5 group relative ${
                             isBeingDragged 
@@ -638,8 +847,15 @@ export default function OperatorPipelinePage() {
                             </button>
                           </div>
 
-                          {/* Row 4: Tags */}
+                          {/* Row 4: Tags & Branch */}
                           <div className="pl-1.5 flex flex-wrap items-center gap-1.5 pt-0.5">
+                            {lead.branch?.name && (
+                              <span className="px-2 py-0.5 bg-blue-50 text-blue-700 font-extrabold text-[10px] rounded-md border border-blue-200/80 flex items-center gap-1">
+                                <Building2 className="w-2.5 h-2.5 text-blue-600" />
+                                {lead.branch.name}
+                              </span>
+                            )}
+
                             {isInstagram ? (
                               <span className="px-2 py-0.5 bg-gradient-to-r from-pink-50 to-rose-50 text-rose-600 font-bold text-[10px] rounded-md border border-rose-200/80 flex items-center gap-1">
                                 <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" />
@@ -773,14 +989,57 @@ export default function OperatorPipelinePage() {
                     <span className="font-bold text-slate-800">{activeLeadModal.source || 'Instagram Ads'}</span>
                   </div>
 
-                  <div className="flex justify-between py-2 border-b border-slate-100 font-semibold">
-                    <span className="text-slate-500">Viloyat / Filial:</span>
-                    <span className="font-bold text-slate-800">{cleanText(activeLeadModal.region, 'Toshkent')}</span>
+                  <div className="flex items-center justify-between py-2 border-b border-slate-100 font-semibold">
+                    <span className="text-slate-500 flex items-center gap-1.5">
+                      <Building2 className="w-3.5 h-3.5 text-blue-600" /> Mijoz borgan filial:
+                    </span>
+                    <select
+                      value={activeLeadModal.branchId || activeLeadModal.branch?.id || ''}
+                      onChange={(e) => handleBranchChange(e.target.value)}
+                      className="bg-slate-50 hover:bg-white border border-slate-200 focus:border-blue-500 text-slate-800 font-bold rounded-xl px-2.5 py-1 text-xs focus:outline-none transition-all shadow-2xs cursor-pointer max-w-[170px]"
+                    >
+                      <option value="">Filial tanlanmagan</option>
+                      {branches.map(b => (
+                        <option key={b.id} value={b.id}>{b.name}</option>
+                      ))}
+                    </select>
                   </div>
 
-                  <div className="flex justify-between py-2 font-semibold">
+                  <div className="flex items-center justify-between py-2 font-semibold">
                     <span className="text-slate-500">Taxminiy Summa:</span>
-                    <span className="font-extrabold text-emerald-600">{Number(activeLeadModal.revenue || 0).toLocaleString()} so'm</span>
+                    <div className="flex items-center gap-1.5">
+                      <div className="relative flex items-center">
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          value={revenueInput ? Number(revenueInput).toLocaleString() : ''}
+                          onChange={(e) => handleRevenueChange(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleSaveRevenue();
+                            }
+                          }}
+                          onBlur={handleSaveRevenue}
+                          placeholder="0"
+                          className="w-36 px-2.5 py-1 text-right font-extrabold text-emerald-600 bg-emerald-50/70 hover:bg-emerald-50 focus:bg-white border border-emerald-300 focus:border-emerald-500 rounded-xl text-xs focus:outline-none transition-all shadow-2xs"
+                        />
+                        <span className="ml-1 text-xs font-bold text-slate-500">so'm</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleSaveRevenue}
+                        disabled={isSavingRevenue || Number(revenueInput || 0) === Number(activeLeadModal.revenue || 0)}
+                        className="p-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-30 text-white rounded-lg transition-all shadow-2xs cursor-pointer disabled:cursor-not-allowed"
+                        title="Summani saqlash"
+                      >
+                        {isSavingRevenue ? (
+                          <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Check className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    </div>
                   </div>
                 </div>
 
@@ -905,15 +1164,28 @@ export default function OperatorPipelinePage() {
               </div>
 
               <div>
-                <label className="text-slate-700 font-bold">Telefon Raqami *</label>
+                <label className="text-slate-700 font-bold">Telefon Raqami <span className="text-slate-400 font-normal">(ixtiyoriy)</span></label>
                 <input
                   type="text"
-                  required
                   placeholder="+998 90 123 45 67"
                   value={newLeadForm.phone}
                   onChange={(e) => setNewLeadForm({ ...newLeadForm, phone: e.target.value })}
                   className="w-full mt-1 p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 font-mono font-bold focus:outline-none focus:border-blue-500 focus:bg-white transition-colors"
                 />
+              </div>
+
+              <div>
+                <label className="text-slate-700 font-bold">Qaysi Filialga? <span className="text-slate-400 font-normal">(ixtiyoriy)</span></label>
+                <select
+                  value={newLeadForm.branchId || ''}
+                  onChange={(e) => setNewLeadForm({ ...newLeadForm, branchId: e.target.value })}
+                  className="w-full mt-1 p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 font-bold focus:outline-none focus:border-blue-500 focus:bg-white transition-colors cursor-pointer"
+                >
+                  <option value="">Filial tanlanmagan</option>
+                  {branches.map(b => (
+                    <option key={b.id} value={b.id}>{b.name}</option>
+                  ))}
+                </select>
               </div>
 
               <div>

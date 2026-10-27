@@ -41,11 +41,14 @@ import {
   Sparkles,
   Kanban,
   History,
-  FileText
+  FileText,
+  Bot,
+  Star
 } from 'lucide-react';
 import NotificationBell from './common/NotificationBell';
 import PendingTasksBanner from './common/PendingTasksBanner';
 import PendingGuestRequestsBanner from './common/PendingGuestRequestsBanner';
+import AIFloatingWidget from './common/AIFloatingWidget';
 
 
 const superadminNav = [
@@ -125,6 +128,7 @@ const directorNavGroups = [
       { path: '/director/shifts', icon: Clock, label: 'Smenalar' },
       { path: '/director/cleaning-tasks', icon: Sparkles, label: 'Tozalash tarixi' },
       { path: '/director/shift-issues', icon: ShieldAlert, label: 'Smena muammolari' },
+      { path: '/director/guest-feedbacks', icon: Star, label: 'Mehmonlar baholari' },
     ],
   },
   {
@@ -184,6 +188,7 @@ const ownerNavGroups = [
       { path: '/owner/attendance', icon: CalendarClock, label: 'Davomat' },
       { path: '/owner/cleaning-tasks', icon: Sparkles, label: 'Tozalash tarixi' },
       { path: '/owner/shift-issues', icon: ShieldAlert, label: 'Smena muammolari' },
+      { path: '/owner/guest-feedbacks', icon: Star, label: 'Mehmonlar baholari' },
     ],
   },
   {
@@ -688,6 +693,9 @@ export default function Layout({ children }) {
           </main>
         )}
       </div>
+
+      {/* Floating AI Robot Assistant for Owner */}
+      <AIFloatingWidget />
     </div>
   );
 }

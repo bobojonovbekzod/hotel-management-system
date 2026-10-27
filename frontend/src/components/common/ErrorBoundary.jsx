@@ -16,9 +16,7 @@ export default class ErrorBoundary extends React.Component {
   }
 
   handleReload = () => {
-    localStorage.removeItem('hotel_token');
-    localStorage.removeItem('hotel_user');
-    window.location.href = '/login';
+    window.location.reload();
   };
 
   render() {

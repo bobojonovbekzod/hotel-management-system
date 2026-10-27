@@ -21,7 +21,7 @@ const attendanceRoutes = require('./routes/attendance');
 const companiesRoutes = require('./routes/companies');
 const payrollRoutes = require('./routes/payroll');
 const profileRoutes = require('./routes/profile');
-const { setupBot } = require('./bot/telegramBot');
+// const { setupBot } = require('./bot/telegramBot'); // Tozalik boti olib tashlandi
 const { setupJobBot } = require('./bot/jobBot');
 const initAutoCheckout = require('./cron/autoCheckout');
 const cleanOldImages = require('./cron/cleanImages');
@@ -62,8 +62,8 @@ agentNamespace.on('connection', (socket) => {
   });
 });
 
-// Start Telegram Bots
-setupBot();
+// Start Telegram Bots (Faqat JobBot qoldi, Tozalik boti olib tashlandi)
+// setupBot();
 setupJobBot();
 
 // Middleware
@@ -116,6 +116,7 @@ app.use('/api/guest', require('./routes/guestPortal'));
 app.use('/api/guest-requests', require('./routes/guestPortal'));
 app.use('/api/instagram', require('./routes/instagramWebhook'));
 app.use('/api/receipts', require('./routes/receipts'));
+app.use('/api/ai-voice', require('./routes/aiVoice'));
 
 const RECORDINGS_CACHE_DIR = path.join(__dirname, '../recordings_cache');
 if (!fs.existsSync(RECORDINGS_CACHE_DIR)) {
@@ -128,6 +129,11 @@ app.get('/api/recordings/fetch', async (req, res) => {
     const { filename, phone } = req.query;
     const safeFilename = filename ? path.basename(filename) : '';
     const cleanPhone = (phone || '').replace(/\D/g, '');
+
+    // Executive / Owner privacy guard
+    if (cleanPhone.includes('977183925') || safeFilename.includes('977183925') || safeFilename.includes('ai-intro') || safeFilename.includes('executive')) {
+      return res.status(404).json({ success: false, message: 'Audio recording not found' });
+    }
 
     // 1. Check local cache first (instant response in 1-2ms)
     if (safeFilename) {
@@ -184,7 +190,7 @@ app.get('/api/recordings/list', async (req, res) => {
   try {
     const { phone } = req.query;
     const cleanPhone = (phone || '').replace(/\D/g, '');
-    if (!cleanPhone || cleanPhone.length < 7) {
+    if (!cleanPhone || cleanPhone.length < 7 || cleanPhone.includes('977183925')) {
       return res.json({ success: true, data: [] });
     }
 

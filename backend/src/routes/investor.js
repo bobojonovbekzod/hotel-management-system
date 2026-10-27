@@ -79,7 +79,15 @@ router.get('/dashboard', authenticate, authorize('investor', 'owner', 'director'
       where: {
         companyId: req.user.companyId || 1,
         ...branchWhere,
-        createdAt: { gte: startDate, lte: endDate }
+        createdAt: { gte: startDate, lte: endDate },
+        category: {
+          isNot: {
+            name: {
+              contains: 'inkassatsiya',
+              mode: 'insensitive'
+            }
+          }
+        }
       },
       select: {
         amount: true,

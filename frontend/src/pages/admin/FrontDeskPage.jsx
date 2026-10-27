@@ -68,10 +68,6 @@ export default function FrontDeskPage() {
     fetchRooms();
     fetchActiveShift();
 
-    // Check if there are any registered cleaners
-    api.get('/attendance/cleaners-faces').then(res => {
-      setHasCleaners(res.data.data && res.data.data.length > 0);
-    }).catch(() => {});
 
     const s = io();
     setSocket(s);

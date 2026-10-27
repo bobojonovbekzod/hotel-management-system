@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>Yunusobod Family Oshxona</title>
+  
+  <meta name="theme-color" content="#ffffff">
+  <meta name="color-scheme" content="light">
+  
+  <!-- Telegram WebApp SDK -->
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app">
+    <!-- TOP TOAST NOTIFICATION -->
+    <div id="toast" class="toast hidden"></div>
+
+    <!-- ========================================== -->
+    <!-- SCREEN 1: PIN CODE AUTH SCREEN             -->
+    <!-- ========================================== -->
+    <section id="screen-pin" class="screen active">
+      <div class="pin-container">
+        <div class="pos-brand-badge">
+          <span class="brand-icon">🍳</span>
+          <span class="brand-text">Yunusobod Family Oshxona</span>
+        </div>
+        <h1 class="pin-title">Kassaga kirish</h1>
+        <p class="pin-subtitle">PIN kodni tering</p>
+
+        <!-- PIN Dots Display -->
+        <div class="pin-dots">
+          <div class="pin-dot" id="dot-0"></div>
+          <div class="pin-dot" id="dot-1"></div>
+          <div class="pin-dot" id="dot-2"></div>
+          <div class="pin-dot" id="dot-3"></div>
+        </div>
+
+        <div id="pin-error" class="pin-error hidden">PIN kod noto‘g‘ri!</div>
+
+        <!-- Numeric Keypad -->
+        <div class="keypad">
+          <button type="button" class="key-btn" onclick="app.enterDigit('1')">1</button>
+          <button type="button" class="key-btn" onclick="app.enterDigit('2')">2</button>
+          <button type="button" class="key-btn" onclick="app.enterDigit('3')">3</button>
+          <button type="button" class="key-btn" onclick="app.enterDigit('4')">4</button>
+          <button type="button" class="key-btn" onclick="app.enterDigit('5')">5</button>
+          <button type="button" class="key-btn" onclick="app.enterDigit('6')">6</button>
+          <button type="button" class="key-btn" onclick="app.enterDigit('7')">7</button>
+          <button type="button" class="key-btn" onclick="app.enterDigit('8')">8</button>
+          <button type="button" class="key-btn" onclick="app.enterDigit('9')">9</button>
+          <button type="button" class="key-btn secondary" onclick="app.clearPin()">C</button>
+          <button type="button" class="key-btn" onclick="app.enterDigit('0')">0</button>
+          <button type="button" class="key-btn secondary" onclick="app.deleteDigit()">⌫</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================== -->
+    <!-- SCREEN 2: SODDA POS KASSA (Sotuvchi uchun) -->
+    <!-- ========================================== -->
+    <section id="screen-seller" class="screen">
+      <!-- 1. Top Bar -->
+      <header class="pos-top-bar">
+        <div class="pos-bar-left">
+          <div class="pos-shop-title">☕ Oshxona Kassasi</div>
+          <div class="pos-today-sum">
+            Bugungi tushum: <strong id="seller-today-sales">0 so'm</strong>
+          </div>
+        </div>
+        <div class="pos-bar-right">
+          <button class="pos-action-btn orders" onclick="app.openOrdersModal()" title="Cheklar">
+            Cheklar
+          </button>
+          <button class="pos-action-btn logout-clean-btn" onclick="app.logout()">
+            Chiqish
+          </button>
+        </div>
+      </header>
+
+      <!-- 2. Big Search Input -->
+      <div class="pos-search-wrap">
+        <span class="search-ico">🔍</span>
+        <input type="text" id="seller-search" placeholder="Mahsulot qidirish (nonushta, cola, tuxum...)" oninput="app.filterProducts()">
+      </div>
+
+      <!-- 3. Big Category Buttons -->
+      <nav class="pos-cat-scroll" id="seller-cat-tabs">
+        <button class="pos-cat-btn active" onclick="app.selectCategory('all')">✨ Barchasi</button>
+        <!-- Populated dynamically -->
+      </nav>
+
+      <!-- 4. Big Touch-Friendly Product Cards Grid -->
+      <main class="pos-products-wrap">
+        <div class="pos-products-grid" id="products-grid">
+          <!-- Populated dynamically via app.js -->
+        </div>
+      </main>
+
+      <!-- 5. Big Bottom Cart Strip (Always Visible when items selected) -->
+      <div id="cart-bar" class="pos-bottom-cart-bar hidden" onclick="app.openCartModal()">
+        <div class="cart-bar-info">
+          <div class="cart-count-bubble" id="cart-count">0</div>
+          <div class="cart-sum-details">
+            <span class="cart-sum-lbl">Savatdagi jami:</span>
+            <span class="cart-sum-val" id="cart-bar-total">0 so'm</span>
+          </div>
+        </div>
+        <button class="pos-checkout-cta" type="button">
+          SOTISH ➔
+        </button>
+      </div>
+    </section>
+
+    <!-- ========================================== -->
+    <!-- SCREEN 3: OWNER DASHBOARD (Biznes Egasi)   -->
+    <!-- ========================================== -->
+    <section id="screen-owner" class="screen">
+      <!-- Header -->
+      <header class="pos-top-bar owner-bg">
+        <div class="pos-bar-left">
+          <div class="pos-shop-title">Biznes egasi</div>
+        </div>
+        <div class="pos-bar-right">
+          <button class="pos-action-btn logout-clean-btn" onclick="app.logout()">Chiqish</button>
+        </div>
+      </header>
+
+      <!-- Owner Navigation Tabs -->
+      <nav class="owner-nav-tabs">
+        <button class="owner-tab-link active" onclick="app.switchOwnerTab('kirim')">
+          Kirim
+        </button>
+        <button class="owner-tab-link" onclick="app.switchOwnerTab('balans')">
+          Balans
+        </button>
+        <button class="owner-tab-link" onclick="app.switchOwnerTab('ombor')">
+          Qoldiq
+        </button>
+        <button class="owner-tab-link" onclick="app.switchOwnerTab('tarix')">
+          Tarix
+        </button>
+      </nav>
+
+      <main class="owner-body">
+        <!-- TAB 1: KIRIM -->
+        <div id="tab-kirim" class="owner-tab-pane active">
+          <div class="white-card">
+            <div class="pane-title">
+              <h2>Tovar Kirim Qilish</h2>
+            </div>
+
+            <form id="supply-form" onsubmit="app.handleSupplySubmit(event)">
+              <!-- Toggle: Existing vs New Product -->
+              <div class="toggle-switch-bar">
+                <button type="button" class="toggle-btn" id="btn-mode-existing" onclick="app.setSupplyMode('existing')">
+                  Mavjud tovar
+                </button>
+                <button type="button" class="toggle-btn active" id="btn-mode-new" onclick="app.setSupplyMode('new')">
+                  Yangi tovar
+                </button>
+              </div>
+
+              <!-- Existing Product Selector -->
+              <div id="group-existing-product" class="form-item hidden">
+                <label>Mahsulotni tanlang <span class="req">*</span></label>
+                <select id="supply-product-select" class="form-input" onchange="app.onSupplyProductChange()">
+                  <option value="">-- Mahsulot tanlang --</option>
+                </select>
+              </div>
+
+              <!-- New Product Fields -->
+              <div id="group-new-product" class="form-item">
+                <div class="form-item">
+                  <label>Mahsulot Rasmi (Kamera orqali rasmga oling)</label>
+                  <div class="upload-zone">
+                    <input type="file" id="supply-image" accept="image/*" capture="environment" onchange="app.previewSupplyImage(event)">
+                    <div class="dropzone" id="supply-dropzone">
+                      <div id="supply-preview-placeholder">
+                        <span class="cam-icon">📷</span>
+                        <span>Rasmga oling yoki tanlang</span>
+                      </div>
+                      <img id="supply-img-preview" class="img-preview hidden" alt="Tovar rasmi">
+                    </div>
+                  </div>
+                </div>
+
+                <div class="form-item">
+                  <label>Yangi Mahsulot Nomi <span class="req">*</span></label>
+                  <input type="text" id="supply-new-name" class="form-input" placeholder="Masalan: 0.5l Coca-Cola yoki Snickers">
+                </div>
+
+                <div class="form-item">
+                  <label>Kategoriya</label>
+                  <select id="supply-new-category" class="form-input">
+                    <!-- Populated dynamically -->
+                  </select>
+                </div>
+              </div>
+
+              <!-- Common Quantity & Price -->
+              <div class="form-row-2">
+                <div class="form-item col">
+                  <label>Soni (Miqdor) <span class="req">*</span></label>
+                  <input type="number" id="supply-qty" class="form-input" placeholder="12" step="any" required oninput="app.calcSupplyTotal()">
+                </div>
+                <div class="form-item col">
+                  <label>Mahsulot narxi (so'm) <span class="req">*</span></label>
+                  <input type="number" id="supply-cost" class="form-input" placeholder="10000" step="any" required oninput="app.calcSupplyTotal()">
+                  <small class="hint-txt">1 donasining narxi</small>
+                </div>
+              </div>
+
+              <!-- Calculated Total Box -->
+              <div class="calc-strip">
+                <span class="calc-txt">Jami hisob summasi (Sotuvchiga yoziladi):</span>
+                <span class="calc-sum" id="supply-total-sum">0 so'm</span>
+              </div>
+
+              <div class="form-item">
+                <label>Izoh (ixtiyoriy)</label>
+                <input type="text" id="supply-note" class="form-input" placeholder="Masalan: 1 blok keltirildi">
+              </div>
+
+              <button type="submit" class="submit-action-btn" id="btn-submit-supply">
+                ✅ Tovarni Kirim Qilish
+              </button>
+            </form>
+          </div>
+        </div>
+
+        <!-- TAB 2: BALANS -->
+        <div id="tab-balans" class="owner-tab-pane hidden">
+          <div class="stat-cards-grid">
+            <div class="stat-card debt-card">
+              <div class="stat-lbl">⚠️ Sotuvchining qarzi (qoldiq)</div>
+              <div class="stat-val debt-val" id="owner-seller-debt">0 so'm</div>
+              <div class="stat-sub">Sotuvchi egasiga to'lashi lozim bo'lgan summa</div>
+            </div>
+
+            <div class="stat-card">
+              <div class="stat-lbl">📦 Jami topshirilgan tovar</div>
+              <div class="stat-val" id="owner-total-supplied">0 so'm</div>
+              <div class="stat-sub">Kirim tovarlar hisob qiymati</div>
+            </div>
+
+            <div class="stat-card">
+              <div class="stat-lbl">💵 Qabul qilingan pul</div>
+              <div class="stat-val green-val" id="owner-total-payouts">0 so'm</div>
+              <div class="stat-sub">Sotuvchi topshirgan jami naqd pul</div>
+            </div>
+
+            <div class="stat-card">
+              <div class="stat-lbl">🛒 Jami kassa savdosi</div>
+              <div class="stat-val" id="owner-total-sales">0 so'm</div>
+              <div class="stat-sub" id="owner-total-orders-cnt">0 ta chek bo'yicha</div>
+            </div>
+          </div>
+
+          <!-- Direct Payment Record -->
+          <div class="white-card">
+            <div class="card-head-flex">
+              <div>
+                <h2>💵 Sotuvchidan pul qabul qilish</h2>
+                <p class="pane-subtitle">Sotuvchi topshirgan naqd yoki karta pulini kiritib qarzni kamaytirish</p>
+              </div>
+            </div>
+
+            <form id="owner-payout-form" onsubmit="app.handleOwnerPayoutSubmit(event)" style="margin-top: 14px;">
+              <div class="form-row-2">
+                <div class="form-item col">
+                  <label>Qabul qilingan summa (so'm) <span class="req">*</span></label>
+                  <input type="number" id="owner-payout-amount" class="form-input big-num-input" placeholder="Masalan: 300000" required>
+                </div>
+                <div class="form-item col">
+                  <label>To'lov shakli</label>
+                  <select id="owner-payout-type" class="form-input">
+                    <option value="cash">💵 Naqd pul</option>
+                    <option value="card">💳 Karta / Click</option>
+                  </select>
+                </div>
+              </div>
+              <div class="form-item">
+                <label>Izoh (ixtiyoriy)</label>
+                <input type="text" id="owner-payout-note" class="form-input" placeholder="Masalan: Bugungi tushumdan oldim">
+              </div>
+              <button type="submit" class="submit-action-btn" id="btn-submit-owner-payout">
+                ✅ Pulni qabul qildim (qarzni kamaytirish)
+              </button>
+            </form>
+
+            <div style="margin-top: 24px; padding-top: 16px; border-top: 1px dashed var(--border-color);">
+              <h4 style="font-size: 14px; font-weight: 700; color: var(--text-main); margin-bottom: 10px;">📋 Qabul qilingan pullar tarixi</h4>
+              <div class="payouts-history-list" id="owner-payouts-list">
+                <!-- Rendered dynamically -->
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 3: OMBOR -->
+        <div id="tab-ombor" class="owner-tab-pane hidden">
+          <div class="white-card">
+            <div class="card-head-flex">
+              <div>
+                <h2>Oshxona Qoldig'i</h2>
+              </div>
+              <div>
+                <input type="text" id="owner-stock-search" placeholder="Qidirish..." class="form-input-sm" oninput="app.filterOwnerStock()">
+              </div>
+            </div>
+
+            <div class="table-wrap">
+              <table class="clean-table">
+                <thead>
+                  <tr>
+                    <th>Mahsulot</th>
+                    <th>Qoldiq</th>
+                    <th>Narxi</th>
+                    <th>Amal</th>
+                  </tr>
+                </thead>
+                <tbody id="owner-stock-tbody">
+                  <!-- Stock rows rendered dynamically -->
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 4: TARIX -->
+        <div id="tab-tarix" class="owner-tab-pane hidden">
+          <div class="white-card">
+            <div class="pane-title">
+              <h2>📜 Barcha Kirimlar Tarixi</h2>
+              <p class="pane-subtitle">Oshxonaga keltirilgan tovarlar ro'yxati</p>
+            </div>
+            <div class="history-feed" id="owner-supplies-list">
+              <!-- Rendered dynamically -->
+            </div>
+          </div>
+        </div>
+      </main>
+    </section>
+
+    <!-- ========================================== -->
+    <!-- MODAL 1: SODDA SAVAT & CHECKOUT            -->
+    <!-- ========================================== -->
+    <div id="modal-cart" class="modal hidden">
+      <div class="modal-backdrop" onclick="app.closeCartModal()"></div>
+      <div class="modal-content bottom-sheet">
+        <div class="sheet-handle"></div>
+        <div class="modal-header">
+          <h3>🛒 Savat (Chek rasmiylashtirish)</h3>
+          <button class="modal-close" onclick="app.closeCartModal()">✕</button>
+        </div>
+
+        <div class="modal-body">
+          <div class="cart-items-list" id="cart-items-list">
+            <!-- Items rendered with big quantity buttons and price override -->
+          </div>
+
+          <div class="cart-checkout-summary">
+            <!-- Payment Method Selector: Big buttons -->
+            <div class="pay-title">To'lov turini tanlang:</div>
+            <div class="payment-method-selector">
+              <label class="pay-option">
+                <input type="radio" name="payMethod" value="cash" checked onchange="app.setPaymentMethod('cash')">
+                <span class="pay-pill">💵 Naqd pul</span>
+              </label>
+              <label class="pay-option">
+                <input type="radio" name="payMethod" value="card" onchange="app.setPaymentMethod('card')">
+                <span class="pay-pill">💳 Karta / Click</span>
+              </label>
+            </div>
+
+            <div class="order-note-wrap">
+              <input type="text" id="order-note" class="form-input" placeholder="Xona raqami yoki izoh (masalan: 204-xona)">
+            </div>
+
+            <div class="cart-total-row">
+              <span class="total-label">Jami To'lov:</span>
+              <span class="total-amount" id="cart-modal-total">0 so'm</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button class="big-finish-sale-btn" id="btn-checkout" onclick="app.submitOrder()">
+            ✅ SOTUVNI YAKUNLASH
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- MODAL 3: TODAY ORDERS MODAL (Cheklar tarixi) -->
+    <!-- ========================================== -->
+    <div id="modal-orders" class="modal hidden">
+      <div class="modal-backdrop" onclick="app.closeOrdersModal()"></div>
+      <div class="modal-content full-modal">
+        <div class="modal-header">
+          <h3>🧾 Bugungi Savdo Cheklari</h3>
+          <button class="modal-close" onclick="app.closeOrdersModal()">✕</button>
+        </div>
+        <div class="modal-body">
+          <div class="orders-list" id="seller-orders-list">
+            <!-- Rendered dynamically -->
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- MODAL 4: EDIT PRODUCT MODAL (Ombor)        -->
+    <!-- ========================================== -->
+    <div id="modal-edit-prod" class="modal hidden">
+      <div class="modal-backdrop" onclick="app.closeEditModal()"></div>
+      <div class="modal-content bottom-sheet">
+        <div class="sheet-handle"></div>
+        <div class="modal-header">
+          <h3>✏️ Mahsulotni Tahrirlash</h3>
+          <button class="modal-close" onclick="app.closeEditModal()">✕</button>
+        </div>
+        <div class="modal-body">
+          <form onsubmit="app.submitProductEdit(event)">
+            <input type="hidden" id="edit-prod-id">
+            <div class="form-item">
+              <label>Mahsulot nomi</label>
+              <input type="text" id="edit-prod-name" class="form-input" required>
+            </div>
+            <div class="form-row-2">
+              <div class="form-item col">
+                <label>Qoldiq (dona)</label>
+                <input type="number" id="edit-prod-stock" class="form-input" step="any" required>
+              </div>
+              <div class="form-item col">
+                <label>Mahsulot narxi (so'm)</label>
+                <input type="number" id="edit-prod-cost" class="form-input" step="any" required>
+              </div>
+            </div>
+            <div class="modal-footer-btns">
+              <button type="button" class="danger-btn" onclick="app.deleteProduct()">O‘chirish</button>
+              <button type="submit" class="submit-action-btn">Saqlash</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

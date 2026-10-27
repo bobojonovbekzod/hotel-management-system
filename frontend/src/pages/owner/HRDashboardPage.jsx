@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import api from '../../lib/api';
 import toast from 'react-hot-toast';
-import { Users, Building2, Briefcase, MapPin, Clock, UserX, User, Mail, Send, Phone, Image as ImageIcon, ChevronRight } from 'lucide-react';
+import { Users, Building2, Briefcase, MapPin, Clock, UserPlus, User, Mail, Send, Phone, Image as ImageIcon, ChevronRight } from 'lucide-react';
 import FullScreenLoader from '../../components/common/FullScreenLoader';
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip as RechartsTooltip } from 'recharts';
 
@@ -111,15 +111,13 @@ export default function HRDashboardPage() {
 
         <div className="card shadow-sm border border-slate-200/60 p-5 rounded-2xl">
           <div className="flex items-center gap-2 mb-3">
-            <div className="bg-red-500/10 p-1.5 rounded-lg">
-              <UserX size={16} className="text-red-500" />
+            <div className="bg-emerald-500/10 p-1.5 rounded-lg">
+              <UserPlus size={16} className="text-emerald-600" />
             </div>
-            <p className="text-sm font-semibold text-slate-700">Nofaol xodimlar</p>
+            <p className="text-sm font-semibold text-slate-700">Yangi xodimlar</p>
           </div>
-          <h3 className="text-3xl font-bold text-slate-900 mb-2">{stats?.inactive ?? 0}</h3>
-          <div className="inline-flex items-center px-2 py-0.5 rounded-full bg-slate-100 text-xs font-medium text-slate-600 border border-slate-200">
-            <span className="mr-1">- 0%</span> o'tgan oydan
-          </div>
+          <h3 className="text-3xl font-bold text-slate-900 mb-2">{stats?.newThisMonth ?? 0}</h3>
+          <p className="text-xs text-slate-500">Shu oyda qo'shilgan</p>
         </div>
 
       </div>
@@ -227,7 +225,7 @@ export default function HRDashboardPage() {
               {/* Inner Text */}
               <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
                 <span className="text-2xl font-bold text-slate-800">{stats?.total ?? 0}</span>
-                <span className="text-xs text-slate-500">Jami</span>
+                <span className="text-xs text-slate-500 font-medium">Jami xodim</span>
               </div>
             </div>
           </div>
@@ -363,7 +361,7 @@ export default function HRDashboardPage() {
             )}
           </div>
           <div className="mt-5 pt-3 border-t border-slate-100 flex justify-between items-center text-xs">
-            <span className="text-slate-500">Total</span>
+            <span className="text-slate-500">Jami</span>
             <span className="font-bold text-blue-600">{stats?.total ?? 0}</span>
           </div>
         </div>
@@ -402,87 +400,13 @@ export default function HRDashboardPage() {
             )}
           </div>
           <div className="mt-5 pt-3 border-t border-slate-100 flex justify-between items-center text-xs">
-            <span className="text-slate-500">Total</span>
+            <span className="text-slate-500">Jami</span>
             <span className="font-bold text-blue-600">{stats?.total ?? 0}</span>
-          </div>
-        </div>
-
-        {/* Joylashuvlar bo'yicha taqsimot */}
-        <div className="card shadow-sm border border-slate-200/60 p-5 rounded-2xl flex flex-col">
-          <div className="flex items-center justify-between mb-5">
-            <div className="flex items-center gap-2">
-              <div className="bg-blue-50 text-blue-500 p-1.5 rounded-lg">
-                <MapPin size={16} />
-              </div>
-              <span className="font-semibold text-slate-800 text-sm">Joylashuvlar bo'yicha taqsimot</span>
-            </div>
-            <button className="text-blue-500 text-[11px] font-medium flex items-center gap-1 hover:text-blue-600 px-2 py-1 rounded-lg border border-blue-100 bg-white shadow-sm">
-              Batafsil ko'rsatish <ChevronRight size={12} />
-            </button>
-          </div>
-          <div className="flex-1 flex items-center justify-center min-h-[80px]">
-            <span className="text-sm text-slate-400">No data available</span>
-          </div>
-        </div>
-
-        {/* Xodim holati */}
-        <div className="card shadow-sm border border-slate-200/60 p-5 rounded-2xl flex flex-col">
-          <div className="flex items-center justify-between mb-5">
-            <div className="flex items-center gap-2">
-              <div className="bg-blue-50 text-blue-500 p-1.5 rounded-lg">
-                <User size={16} />
-              </div>
-              <span className="font-semibold text-slate-800 text-sm">Xodim holati</span>
-            </div>
-            <button className="text-blue-500 text-[11px] font-medium flex items-center gap-1 hover:text-blue-600 px-2 py-1 rounded-lg border border-blue-100 bg-white shadow-sm">
-              Batafsil ko'rsatish <ChevronRight size={12} />
-            </button>
-          </div>
-          <div className="flex-1 space-y-4">
-            {[
-              { name: 'Faol', count: stats?.active ?? 0 },
-              { name: 'Faol emas', count: stats?.inactive ?? 0 }
-            ].map((s, i) => (
-              <div key={i}>
-                <div className="flex justify-between text-sm mb-1.5">
-                  <span className="text-slate-600 text-xs">{s.name}</span>
-                  <div className="flex items-center gap-2">
-                    <span className="font-semibold text-slate-900 text-xs">{s.count}</span>
-                    <span className="text-[10px] text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded-md">{Math.round((s.count / total) * 100)}%</span>
-                  </div>
-                </div>
-                <div className="w-full bg-slate-100 rounded-full h-1.5">
-                  <div className="bg-blue-500 h-1.5 rounded-full" style={{ width: `${(s.count / total) * 100}%` }}></div>
-                </div>
-              </div>
-            ))}
-          </div>
-          <div className="mt-5 pt-3 border-t border-slate-100 flex justify-between items-center text-xs">
-            <span className="text-slate-500">Total</span>
-            <span className="font-bold text-blue-600">{stats?.total ?? 0}</span>
-          </div>
-        </div>
-
-        {/* Eng ko'p millatlar */}
-        <div className="card shadow-sm border border-slate-200/60 p-5 rounded-2xl flex flex-col">
-          <div className="flex items-center justify-between mb-5">
-            <div className="flex items-center gap-2">
-              <div className="bg-blue-50 text-blue-500 p-1.5 rounded-lg">
-                <MapPin size={16} />
-              </div>
-              <span className="font-semibold text-slate-800 text-sm">Eng ko'p millatlar</span>
-            </div>
-            <button className="text-blue-500 text-[11px] font-medium flex items-center gap-1 hover:text-blue-600 px-2 py-1 rounded-lg border border-blue-100 bg-white shadow-sm">
-              Batafsil ko'rsatish <ChevronRight size={12} />
-            </button>
-          </div>
-          <div className="flex-1 flex items-center justify-center min-h-[80px]">
-            <span className="text-sm text-slate-400">No data available</span>
           </div>
         </div>
 
         {/* Yaqinlashayotgan tug'ilgan kunlar */}
-        <div className="card shadow-sm border border-slate-200/60 p-5 rounded-2xl flex flex-col">
+        <div className="card shadow-sm border border-slate-200/60 p-5 rounded-2xl flex flex-col md:col-span-2">
           <div className="flex items-center justify-between mb-5">
             <div className="flex items-center gap-2">
               <div className="bg-pink-50 text-pink-500 p-1.5 rounded-lg">

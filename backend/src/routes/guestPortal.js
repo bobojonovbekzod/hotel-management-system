@@ -520,6 +520,132 @@ router.get('/chat/:sessionId', guestPublicLimiter, async (req, res) => {
   }
 });
 
+/**
+ * GET /api/guest/staff/:branchId
+ * Public endpoint to fetch active staff of the branch for guest rating
+ */
+router.get('/staff/:branchId', guestPublicLimiter, async (req, res) => {
+  try {
+    const { branchId } = req.params;
+    const bId = parseInt(branchId, 10);
+    if (!bId) {
+      return res.status(400).json({ success: false, message: 'Filial ID noto\'g\'ri' });
+    }
+
+    const staff = await prisma.user.findMany({
+      where: {
+        branchId: bId,
+        isActive: true,
+        role: { in: ['admin', 'cleaner', 'director', 'supervisor', 'operator'] }
+      },
+      select: {
+        id: true,
+        name: true,
+        role: true,
+        photoUrl: true
+      },
+      orderBy: [
+        { role: 'asc' },
+        { name: 'asc' }
+      ]
+    });
+
+    return res.json({ success: true, data: staff });
+  } catch (error) {
+    console.error('[Guest Staff List Error]', error);
+    res.status(500).json({ success: false, message: 'Xodimlar ro\'yxatini yuklashda xatolik' });
+  }
+});
+
+/**
+ * POST /api/guest/feedback
+ * Public endpoint for guest to submit rating & review (for hotel or for staff)
+ */
+router.post('/feedback', guestRequestLimiter, async (req, res) => {
+  try {
+    const {
+      branchId,
+      roomNumber,
+      type = 'hotel', // 'hotel' or 'staff'
+      rating,
+      comment = '',
+      targetUserId,
+      guestName = 'Guest',
+      guestLanguage = 'uz'
+    } = req.body;
+
+    const bId = parseInt(branchId, 10);
+    const cleanRoom = sanitizeText(roomNumber, 20);
+    const numRating = parseInt(rating, 10);
+    const cleanComment = sanitizeText(comment, 1000);
+    const cleanGuestName = sanitizeText(guestName, 50) || 'Guest';
+
+    if (!bId || !cleanRoom || isNaN(numRating) || numRating < 1 || numRating > 5) {
+      return res.status(400).json({
+        success: false,
+        message: 'Filial, xona va 1 dan 5 gacha bo\'lgan baho talab qilinadi'
+      });
+    }
+
+    if (type === 'staff' && !targetUserId) {
+      return res.status(400).json({
+        success: false,
+        message: 'Xodim tanlanmagan'
+      });
+    }
+
+    const branch = await prisma.branch.findUnique({
+      where: { id: bId }
+    });
+    if (!branch) {
+      return res.status(404).json({ success: false, message: 'Filial topilmadi' });
+    }
+
+    // AI translation to Uzbek if comment is in foreign language
+    let translatedCommentUz = cleanComment;
+    if (cleanComment && cleanComment.length > 3) {
+      try {
+        const aiRes = await translateGuestMessage(cleanComment, guestLanguage);
+        translatedCommentUz = aiRes.uzbekTranslation || cleanComment;
+      } catch (e) {
+        translatedCommentUz = cleanComment;
+      }
+    }
+
+    const newFeedback = await prisma.guestFeedback.create({
+      data: {
+        companyId: branch.companyId,
+        branchId: branch.id,
+        roomNumber: cleanRoom,
+        type: type === 'staff' ? 'staff' : 'hotel',
+        rating: numRating,
+        comment: cleanComment,
+        translatedCommentUz,
+        targetUserId: type === 'staff' ? parseInt(targetUserId, 10) : null,
+        guestName: cleanGuestName,
+        guestLanguage
+      },
+      include: {
+        branch: { select: { id: true, name: true } },
+        targetUser: { select: { id: true, name: true, role: true, photoUrl: true } }
+      }
+    });
+
+    if (req.io) {
+      req.io.emit('new_guest_feedback', newFeedback);
+    }
+
+    return res.json({
+      success: true,
+      message: 'Fikr va bahoingiz uchun katta rahmat!',
+      data: newFeedback
+    });
+  } catch (error) {
+    console.error('[Guest Feedback Error]', error);
+    res.status(500).json({ success: false, message: 'Bahoni saqlashda xatolik yuz berdi' });
+  }
+});
+
 // ==============================================
 // 2. ADMIN PROTECTED ROUTES (JWT Auth Required)
 // ==============================================
@@ -746,6 +872,123 @@ router.get('/admin/chat/:sessionId', authenticate, async (req, res) => {
   } catch (error) {
     console.error('[Admin Chat View Error]', error);
     res.status(500).json({ success: false, message: 'Chatni yuklashda xatolik' });
+  }
+});
+
+/**
+ * GET /api/guest/admin/feedbacks
+ * Strictly restricted to Owner, Superadmin, and Director.
+ * Admins are FORBIDDEN from viewing guest reviews!
+ */
+router.get('/admin/feedbacks', authenticate, authorize('owner', 'superadmin', 'director'), async (req, res) => {
+  try {
+    const { branchId, type, rating, limit = 100 } = req.query;
+    const where = {};
+
+    if (req.user.companyId) {
+      where.companyId = req.user.companyId;
+    }
+
+    // Strictly limit Director to own branch
+    if (req.user.role === 'director') {
+      where.branchId = req.user.branchId;
+    } else if (branchId && branchId !== 'all') {
+      where.branchId = parseInt(branchId, 10);
+    }
+
+    if (type && type !== 'all') {
+      where.type = type;
+    }
+
+    if (rating && rating !== 'all') {
+      where.rating = parseInt(rating, 10);
+    }
+
+    const feedbacks = await prisma.guestFeedback.findMany({
+      where,
+      include: {
+        branch: { select: { id: true, name: true } },
+        targetUser: { select: { id: true, name: true, role: true, photoUrl: true } }
+      },
+      orderBy: { createdAt: 'desc' },
+      take: parseInt(limit, 10) || 100
+    });
+
+    // Compute metrics
+    const allWhere = { ...where };
+    delete allWhere.type;
+    delete allWhere.rating;
+
+    const allFeedbacks = await prisma.guestFeedback.findMany({
+      where: allWhere,
+      select: {
+        id: true,
+        type: true,
+        rating: true,
+        targetUserId: true,
+        targetUser: { select: { id: true, name: true, role: true, photoUrl: true } }
+      }
+    });
+
+    const hotelReviews = allFeedbacks.filter(f => f.type === 'hotel');
+    const staffReviews = allFeedbacks.filter(f => f.type === 'staff');
+
+    const hotelAvgRating = hotelReviews.length > 0 
+      ? (hotelReviews.reduce((sum, r) => sum + r.rating, 0) / hotelReviews.length).toFixed(1)
+      : '0.0';
+
+    const staffAvgRating = staffReviews.length > 0
+      ? (staffReviews.reduce((sum, r) => sum + r.rating, 0) / staffReviews.length).toFixed(1)
+      : '0.0';
+
+    // Staff breakdown
+    const staffMap = {};
+    staffReviews.forEach(r => {
+      if (r.targetUserId && r.targetUser) {
+        if (!staffMap[r.targetUserId]) {
+          staffMap[r.targetUserId] = {
+            id: r.targetUser.id,
+            name: r.targetUser.name,
+            role: r.targetUser.role,
+            photoUrl: r.targetUser.photoUrl,
+            totalRatings: 0,
+            ratingsSum: 0
+          };
+        }
+        staffMap[r.targetUserId].totalRatings++;
+        staffMap[r.targetUserId].ratingsSum += r.rating;
+      }
+    });
+
+    const topStaff = Object.values(staffMap).map(s => ({
+      ...s,
+      avgRating: (s.ratingsSum / s.totalRatings).toFixed(1)
+    })).sort((a, b) => b.avgRating - a.avgRating || b.totalRatings - a.totalRatings);
+
+    // Distribution
+    const ratingDistribution = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+    allFeedbacks.forEach(f => {
+      if (ratingDistribution[f.rating] !== undefined) {
+        ratingDistribution[f.rating]++;
+      }
+    });
+
+    return res.json({
+      success: true,
+      data: feedbacks,
+      stats: {
+        totalReviews: allFeedbacks.length,
+        hotelAvgRating: parseFloat(hotelAvgRating),
+        hotelReviewCount: hotelReviews.length,
+        staffAvgRating: parseFloat(staffAvgRating),
+        staffReviewCount: staffReviews.length,
+        topStaff,
+        ratingDistribution
+      }
+    });
+  } catch (error) {
+    console.error('[Admin Feedbacks Error]', error);
+    res.status(500).json({ success: false, message: 'Baholarni yuklashda xatolik' });
   }
 });
 

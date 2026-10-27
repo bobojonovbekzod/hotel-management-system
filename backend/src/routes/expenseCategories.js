@@ -24,14 +24,26 @@ router.get('/', authenticate, async (req, res) => {
       categories = [defaultCategory];
     }
 
+    // Only director, owner, superadmin, supervisor can see and use internal transfer, tax, and company categories
+    const allowedRoles = ['director', 'owner', 'superadmin', 'supervisor'];
+    if (!allowedRoles.includes(req.user.role)) {
+      const companyOnlyKeywords = ['inkassatsiya', 'soliq', 'solig', 'inps', 'marketing', 'reklama', 'bosh ofis', 'it va server'];
+      categories = categories.filter(c => {
+        const lower = c.name.toLowerCase();
+        return !companyOnlyKeywords.some(kw => lower.includes(kw));
+      });
+    }
+
+
+
     res.json({ success: true, data: categories });
   } catch (error) {
     res.status(500).json({ success: false, message: 'Server xatosi.' });
   }
 });
 
-// POST /api/expense-categories - Yangi xarajat turini qo'shish
-router.post('/', authenticate, authorize('owner', 'superadmin', 'admin'), async (req, res) => {
+// POST /api/expense-categories - Yangi xarajat turini qo'shish (Faqat owner va superadmin)
+router.post('/', authenticate, authorize('owner', 'superadmin'), async (req, res) => {
   try {
     const { name } = req.body;
     
@@ -66,8 +78,8 @@ router.post('/', authenticate, authorize('owner', 'superadmin', 'admin'), async 
   }
 });
 
-// DELETE /api/expense-categories/:id - Kategoriyani o'chirish (yoki nofaol qilish)
-router.delete('/:id', authenticate, authorize('owner', 'superadmin', 'admin'), async (req, res) => {
+// DELETE /api/expense-categories/:id - Kategoriyani o'chirish (yoki nofaol qilish - Faqat owner va superadmin)
+router.delete('/:id', authenticate, authorize('owner', 'superadmin'), async (req, res) => {
   try {
     const categoryId = parseInt(req.params.id);
     

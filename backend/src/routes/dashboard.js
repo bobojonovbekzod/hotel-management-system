@@ -76,16 +76,22 @@ router.get('/summary', authenticate, async (req, res) => {
       { name: 'Karta/Karta', value: transferTotal },
     ];
 
-    // Oylik xarajatlar (Smena biznes kunlari chegarasida)
+    // Oylik xarajatlar (Ichki transfer / inkassatsiya xarajat hisoblanmaydi)
     const monthlyExpenses = await prisma.expense.aggregate({
       where: {
         ...branchFilter,
         expenseDate: { gte: startDate, lte: endDate },
+        category: {
+          isNot: {
+            name: {
+              contains: 'inkassatsiya',
+              mode: 'insensitive'
+            }
+          }
+        }
       },
       _sum: { amount: true },
     });
-
-
 
     const totalExpenses = monthlyExpenses._sum.amount || 0;
 
@@ -170,12 +176,20 @@ router.get('/summary', authenticate, async (req, res) => {
       _sum: { paidAmount: p._sum.amount || 0 }
     }));
 
-    // Xarajatlar toifasi bo'yicha
+    // Xarajatlar toifasi bo'yicha (inkassatsiya operatsion xarajat emasligi uchun chiqariladi)
     const expensesByCategoryRaw = await prisma.expense.groupBy({
       by: ['categoryId'],
       where: {
         ...branchFilter,
         expenseDate: { gte: startDate, lte: endDate },
+        category: {
+          isNot: {
+            name: {
+              contains: 'inkassatsiya',
+              mode: 'insensitive'
+            }
+          }
+        }
       },
       _sum: { amount: true },
     });
@@ -291,11 +305,39 @@ router.get('/summary', authenticate, async (req, res) => {
           const additionalServices = payments.filter(p => p.type !== 'room' && p.type !== 'advance').reduce((sum, p) => sum + p.amount, 0);
 
           const expenses = await prisma.expense.aggregate({
-            where: { branchId: branch.id, expenseDate: { gte: startDate, lte: endDate } },
+            where: {
+              branchId: branch.id,
+              expenseDate: { gte: startDate, lte: endDate },
+              category: {
+                isNot: {
+                  name: {
+                    contains: 'inkassatsiya',
+                    mode: 'insensitive'
+                  }
+                }
+              }
+            },
             _sum: { amount: true }
           });
           const totalExpenses = expenses._sum.amount || 0;
-          const balance = cash - totalExpenses;
+
+          const inkassatsiyaExp = await prisma.expense.aggregate({
+            where: {
+              branchId: branch.id,
+              expenseDate: { gte: startDate, lte: endDate },
+              category: {
+                name: {
+                  contains: 'inkassatsiya',
+                  mode: 'insensitive'
+                }
+              }
+            },
+            _sum: { amount: true }
+          });
+          const inkassatsiyaAmount = inkassatsiyaExp._sum.amount || 0;
+
+          // Branch cash balance = cash - totalExpenses - inkassatsiyaAmount
+          const balance = cash - totalExpenses - inkassatsiyaAmount;
 
           const occupied = await prisma.room.count({ where: { branchId: branch.id, status: 'occupied' } });
           const total = await prisma.room.count({ where: { branchId: branch.id } });
@@ -397,26 +439,80 @@ router.get('/summary', authenticate, async (req, res) => {
         ...branchFilter,
         isCompanyExpense: true,
         paymentSource: 'bank',
-        expenseDate: { gte: startDate, lte: endDate }
+        expenseDate: { gte: startDate, lte: endDate },
+        category: {
+          isNot: {
+            name: {
+              contains: 'inkassatsiya',
+              mode: 'insensitive'
+            }
+          }
+        }
       },
       _sum: { amount: true }
     });
     const bankExpensesSum = companyBankExpenses._sum.amount || 0;
-    const bankBalance = (qrcodeTotal + terminalTotal) - bankExpensesSum;
+
+    // Inkassatsiya (naqd puldan bank hisob raqamiga topshirilgan summa)
+    const inkassatsiyaExpenses = await prisma.expense.aggregate({
+      where: {
+        ...branchFilter,
+        category: {
+          name: {
+            contains: 'inkassatsiya',
+            mode: 'insensitive'
+          }
+        },
+        expenseDate: { gte: startDate, lte: endDate }
+      },
+      _sum: { amount: true }
+    });
+    const inkassatsiyaTotal = inkassatsiyaExpenses._sum.amount || 0;
+
+    // Hisob raqam (Bank) balansi: QrCode + Terminal + Inkassatsiya (bankka topshirilgan naqd) - Bank xarajatlari
+    const bankBalance = (qrcodeTotal + terminalTotal + inkassatsiyaTotal) - bankExpensesSum;
 
     const companyTransferExpenses = await prisma.expense.aggregate({
       where: {
         ...branchFilter,
         isCompanyExpense: true,
         paymentSource: 'transfer',
-        expenseDate: { gte: startDate, lte: endDate }
+        expenseDate: { gte: startDate, lte: endDate },
+        category: {
+          isNot: {
+            name: {
+              contains: 'inkassatsiya',
+              mode: 'insensitive'
+            }
+          }
+        }
       },
       _sum: { amount: true }
     });
     const transferExpensesSum = companyTransferExpenses._sum.amount || 0;
     const transferBalance = transferTotal - transferExpensesSum;
 
-    const cashBalance = cashTotal - (totalExpenses - bankExpensesSum - transferExpensesSum);
+    // Naqd operatsion xarajatlar:
+    const cashExpensesAggregate = await prisma.expense.aggregate({
+      where: {
+        ...branchFilter,
+        paymentSource: { notIn: ['bank', 'transfer'] },
+        category: {
+          isNot: {
+            name: {
+              contains: 'inkassatsiya',
+              mode: 'insensitive'
+            }
+          }
+        },
+        expenseDate: { gte: startDate, lte: endDate }
+      },
+      _sum: { amount: true }
+    });
+    const cashExpensesSum = cashExpensesAggregate._sum.amount || 0;
+
+    // Kassa (Naqd) balansi: Naqd tushum - Naqd operatsion xarajatlar - Bankka topshirilgan naqd inkassatsiya
+    const cashBalance = cashTotal - cashExpensesSum - inkassatsiyaTotal;
 
     res.json({
       success: true,
@@ -428,6 +524,7 @@ router.get('/summary', authenticate, async (req, res) => {
           cashBalance,
           bankBalance,
           transferBalance,
+          inkassatsiyaTotal,
           occupiedRooms,
           totalRooms,
           occupancyRate: totalRooms > 0 ? ((occupiedRooms / totalRooms) * 100).toFixed(1) : 0,

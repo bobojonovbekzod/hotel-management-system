@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
@@ -6,57 +7,68 @@ import Layout from './components/Layout';
 import LoginPage from './pages/LoginPage';
 import PWAInstallPrompt from './components/common/PWAInstallPrompt';
 
-// Admin pages
-import AdminExpensesPage from './pages/admin/ExpensesPage';
-import FrontDeskPage from './pages/admin/FrontDeskPage';
-import MySalaryPage from './pages/admin/MySalaryPage';
-import RentersPage from './pages/admin/RentersPage';
-import ReservationsPage from './pages/admin/ReservationsPage';
-import AdminBookingsPage from './pages/admin/BookingsPage';
-import AdminShiftPage from './pages/admin/ShiftPage';
-import AdminRoomsPage from './pages/admin/RoomsPage';
-import CheckInsPage from './pages/admin/CheckInsPage';
-import TransactionsPage from './pages/admin/TransactionsPage';
-import SettingsPage from './pages/owner/SettingsPage';
-import RoomAnalyticsPage from './pages/owner/RoomAnalyticsPage';
-import GuestRoomPortal from './pages/guest/GuestRoomPortal';
-import GuestRequestsPage from './pages/admin/GuestRequestsPage';
-import ReceiptsPage from './pages/admin/ReceiptsPage';
+// Admin pages (lazy)
+const AdminExpensesPage = lazy(() => import('./pages/admin/ExpensesPage'));
+const FrontDeskPage = lazy(() => import('./pages/admin/FrontDeskPage'));
+const MySalaryPage = lazy(() => import('./pages/admin/MySalaryPage'));
+const RentersPage = lazy(() => import('./pages/admin/RentersPage'));
+const ReservationsPage = lazy(() => import('./pages/admin/ReservationsPage'));
+const AdminBookingsPage = lazy(() => import('./pages/admin/BookingsPage'));
+const AdminShiftPage = lazy(() => import('./pages/admin/ShiftPage'));
+const AdminRoomsPage = lazy(() => import('./pages/admin/RoomsPage'));
+const CheckInsPage = lazy(() => import('./pages/admin/CheckInsPage'));
+const TransactionsPage = lazy(() => import('./pages/admin/TransactionsPage'));
+const SettingsPage = lazy(() => import('./pages/owner/SettingsPage'));
+const RoomAnalyticsPage = lazy(() => import('./pages/owner/RoomAnalyticsPage'));
+const GuestRoomPortal = lazy(() => import('./pages/guest/GuestRoomPortal'));
+const GuestRequestsPage = lazy(() => import('./pages/admin/GuestRequestsPage'));
+const GuestFeedbacksPage = lazy(() => import('./pages/owner/GuestFeedbacksPage'));
+const ReceiptsPage = lazy(() => import('./pages/admin/ReceiptsPage'));
 
-// Owner/Director/Admin pages
-import CompaniesPage from './pages/superadmin/CompaniesPage';
-import OwnerDashboard from './pages/owner/DashboardPage';
-import BranchesPage from './pages/owner/BranchesPage';
-import RoomsPage from './pages/owner/RoomsPage';
-import ShiftIssuesPage from './pages/owner/ShiftIssuesPage';
-import StaffPage from './pages/staff/StaffPage';
-import DevicesPage from './pages/admin/DevicesPage';
-import AttendancePage from './pages/admin/AttendancePage';
-import PayrollPage from './pages/owner/PayrollPage';
-import HRDashboardPage from './pages/owner/HRDashboardPage';
-import CandidatesPage from './pages/admin/CandidatesPage';
+// Owner/Director/Admin pages (lazy)
+const CompaniesPage = lazy(() => import('./pages/superadmin/CompaniesPage'));
+const OwnerDashboard = lazy(() => import('./pages/owner/DashboardPage'));
+const AIAssistantPage = lazy(() => import('./pages/owner/AIAssistantPage'));
+const BranchesPage = lazy(() => import('./pages/owner/BranchesPage'));
+const RoomsPage = lazy(() => import('./pages/owner/RoomsPage'));
+const ShiftIssuesPage = lazy(() => import('./pages/owner/ShiftIssuesPage'));
+const StaffPage = lazy(() => import('./pages/staff/StaffPage'));
+const DevicesPage = lazy(() => import('./pages/admin/DevicesPage'));
+const AttendancePage = lazy(() => import('./pages/admin/AttendancePage'));
+const PayrollPage = lazy(() => import('./pages/owner/PayrollPage'));
+const HRDashboardPage = lazy(() => import('./pages/owner/HRDashboardPage'));
+const CandidatesPage = lazy(() => import('./pages/admin/CandidatesPage'));
 
-// Inventory pages
-import InventoryPage from './pages/owner/InventoryPage';
-import RequestApprovalsPage from './pages/owner/RequestApprovalsPage';
-import InventoryRequestsPage from './pages/director/InventoryRequestsPage';
+// Inventory pages (lazy)
+const InventoryPage = lazy(() => import('./pages/owner/InventoryPage'));
+const RequestApprovalsPage = lazy(() => import('./pages/owner/RequestApprovalsPage'));
+const InventoryRequestsPage = lazy(() => import('./pages/director/InventoryRequestsPage'));
 
-// Tasks (Jira-like)
-import TasksPage from './pages/tasks/TasksPage';
-import IntegrationsPage from './pages/admin/IntegrationsPage';
+// Tasks (Jira-like) (lazy)
+const TasksPage = lazy(() => import('./pages/tasks/TasksPage'));
+const IntegrationsPage = lazy(() => import('./pages/admin/IntegrationsPage'));
 
-import CleaningTasksPage from './pages/shared/CleaningTasksPage';
-import CleanerDashboardPage from './pages/cleaner/CleanerDashboardPage';
-import OperatorStatsPage from './pages/operator/OperatorStatsPage';
-import OperatorPipelinePage from './pages/operator/OperatorPipelinePage';
-import OperatorRoomsPage from './pages/operator/OperatorRoomsPage';
-import OperatorCallsPage from './pages/operator/OperatorCallsPage';
-import InvestorDashboardPage from './pages/investor/InvestorDashboardPage';
+// Cleaner & Operator & Investor (lazy)
+const CleaningTasksPage = lazy(() => import('./pages/shared/CleaningTasksPage'));
+const CleanerDashboardPage = lazy(() => import('./pages/cleaner/CleanerDashboardPage'));
+const OperatorStatsPage = lazy(() => import('./pages/operator/OperatorStatsPage'));
+const OperatorPipelinePage = lazy(() => import('./pages/operator/OperatorPipelinePage'));
+const OperatorRoomsPage = lazy(() => import('./pages/operator/OperatorRoomsPage'));
+const OperatorCallsPage = lazy(() => import('./pages/operator/OperatorCallsPage'));
+const InvestorDashboardPage = lazy(() => import('./pages/investor/InvestorDashboardPage'));
 
-// Bot Pages
-import TelegramCameraPage from './pages/bot/TelegramCameraPage';
-import PrivacyPolicyPage from './pages/PrivacyPolicyPage';
-import GuestLinksPage from './pages/guest/GuestLinksPage';
+// Bot & Guest Public Pages (lazy)
+const TelegramCameraPage = lazy(() => import('./pages/bot/TelegramCameraPage'));
+const PrivacyPolicyPage = lazy(() => import('./pages/PrivacyPolicyPage'));
+const GuestLinksPage = lazy(() => import('./pages/guest/GuestLinksPage'));
+
+function PageLoader() {
+  return (
+    <div className="flex-1 flex items-center justify-center p-8 min-h-[50vh]">
+      <div className="w-10 h-10 border-4 border-primary-500/20 border-t-primary-500 rounded-full animate-spin" />
+    </div>
+  );
+}
 
 function ProtectedRoute({ children, allowedRoles }) {
   const { user, loading } = useAuth();
@@ -71,7 +83,13 @@ function ProtectedRoute({ children, allowedRoles }) {
   if (allowedRoles && !allowedRoles.includes(user.role)) {
     return <Navigate to={getDefaultRoute(user.role)} replace />;
   }
-  return <Layout>{children}</Layout>;
+  return (
+    <Layout>
+      <Suspense fallback={<PageLoader />}>
+        {children}
+      </Suspense>
+    </Layout>
+  );
 }
 
 function getDefaultRoute(role) {
@@ -90,13 +108,14 @@ function getDefaultRoute(role) {
 function AppRoutes() {
   const { user } = useAuth();
   return (
-    <Routes>
-      <Route path="/login" element={!user ? <LoginPage /> : <Navigate to={getDefaultRoute(user.role)} replace />} />
-      <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
-      <Route path="/privacy" element={<PrivacyPolicyPage />} />
-      <Route path="/data-deletion" element={<PrivacyPolicyPage />} />
-      {/* Public Guest Room QR Portal - No Auth Required */}
-      <Route path="/room/:branchId/:roomNumber" element={<GuestRoomPortal />} />
+    <Suspense fallback={<PageLoader />}>
+      <Routes>
+        <Route path="/login" element={!user ? <LoginPage /> : <Navigate to={getDefaultRoute(user.role)} replace />} />
+        <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
+        <Route path="/privacy" element={<PrivacyPolicyPage />} />
+        <Route path="/data-deletion" element={<PrivacyPolicyPage />} />
+        {/* Public Guest Room QR Portal - No Auth Required */}
+        <Route path="/room/:branchId/:roomNumber" element={<GuestRoomPortal />} />
       <Route path="/guest/:branchId/:roomNumber" element={<GuestRoomPortal />} />
       <Route path="/guest-links" element={<GuestLinksPage />} />
 
@@ -306,11 +325,26 @@ function AppRoutes() {
           <InventoryRequestsPage />
         </ProtectedRoute>
       } />
+      <Route path="/director/guest-feedbacks" element={
+        <ProtectedRoute allowedRoles={['director', 'owner', 'superadmin']}>
+          <GuestFeedbacksPage />
+        </ProtectedRoute>
+      } />
 
       {/* Owner routes */}
+      <Route path="/owner/guest-feedbacks" element={
+        <ProtectedRoute allowedRoles={['owner', 'superadmin']}>
+          <GuestFeedbacksPage />
+        </ProtectedRoute>
+      } />
       <Route path="/owner/dashboard" element={
         <ProtectedRoute allowedRoles={['owner']}>
           <OwnerDashboard />
+        </ProtectedRoute>
+      } />
+      <Route path="/owner/ai-assistant" element={
+        <ProtectedRoute allowedRoles={['owner', 'superadmin']}>
+          <AIAssistantPage />
         </ProtectedRoute>
       } />
       <Route path="/owner/branches" element={
@@ -469,6 +503,7 @@ function AppRoutes() {
       <Route path="/" element={<Navigate to="/login" replace />} />
       <Route path="*" element={<Navigate to="/login" replace />} />
     </Routes>
+    </Suspense>
   );
 }
 

@@ -85,16 +85,22 @@ router.post('/webhook', async (req, res) => {
 
           // If no direct text, check if user sent a location pin or map attachment
           if (!messageToSend && webhook_event.message?.attachments?.length > 0) {
-            console.log(`[ATTACHMENT DETECTED] From ${senderId}, extracting coordinates...`);
-            const coords = await aiService.extractLocationCoordinates(
-              webhook_event.message.mid,
-              webhook_event.message.attachments
+            const hasLocationAttachment = webhook_event.message.attachments.some(att => 
+              att.type === 'location' || att.type === 'fallback' || att.payload?.coordinates
             );
 
-            if (coords) {
-              const nearest = aiService.findNearestBranches(coords.lat, coords.lng, 3);
-              console.log(`[LOCATION FOUND] Lat: ${coords.lat}, Lng: ${coords.lng}. Nearest: ${nearest[0].name} (${nearest[0].distanceKm} km)`);
-              messageToSend = `[Mijoz o'zining jonli GPS lokatsiyasini yubordi (Koordinatalari: ${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)}). Ushbu manzilga eng yaqin filiallarimiz: 1. ${nearest[0].title} - ${nearest[0].subtitle} (${nearest[0].distanceKm} km), 2. ${nearest[1].title} - ${nearest[1].subtitle} (${nearest[1].distanceKm} km), 3. ${nearest[2].title} - ${nearest[2].subtitle} (${nearest[2].distanceKm} km)]`;
+            if (hasLocationAttachment) {
+              console.log(`[ATTACHMENT DETECTED] From ${senderId}, extracting coordinates...`);
+              const coords = await aiService.extractLocationCoordinates(
+                webhook_event.message.mid,
+                webhook_event.message.attachments
+              );
+
+              if (coords) {
+                const nearest = aiService.findNearestBranches(coords.lat, coords.lng, 3);
+                console.log(`[LOCATION FOUND] Lat: ${coords.lat}, Lng: ${coords.lng}. Nearest: ${nearest[0].name} (${nearest[0].distanceKm} km)`);
+                messageToSend = `[Mijoz o'zining jonli GPS lokatsiyasini yubordi (Koordinatalari: ${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)}). Ushbu manzilga eng yaqin filiallarimiz: 1. ${nearest[0].title} - ${nearest[0].subtitle} (${nearest[0].distanceKm} km), 2. ${nearest[1].title} - ${nearest[1].subtitle} (${nearest[1].distanceKm} km), 3. ${nearest[2].title} - ${nearest[2].subtitle} (${nearest[2].distanceKm} km)]`;
+              }
             }
           }
 

@@ -18,6 +18,7 @@ import {
   ArrowRight,
   Headset,
   PhoneOff,
+  Building2,
   Grid
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -60,9 +61,13 @@ export default function OperatorStatsPage() {
     targetRevenue: 25000000,
     targetProgress: 0,
     sourceBreakdown: [],
+    branchBreakdown: [],
+    dailyBreakdown: [],
+    dailyAverage: null,
     monthlyLeads: []
   });
 
+  const [dailyViewMode, setDailyViewMode] = useState('chart');
   const [leads, setLeads] = useState([]);
 
   // Fetch KPI Stats
@@ -212,8 +217,8 @@ export default function OperatorStatsPage() {
         </div>
       ) : (
         <div className="p-6 max-w-7xl mx-auto w-full space-y-6">
-          {/* 4 KPI CARDS (Owner Dashboard Style) */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-2">
+          {/* 3 KPI CARDS */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-2">
           
           <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-100 flex items-center justify-between">
             <div>
@@ -246,63 +251,34 @@ export default function OperatorStatsPage() {
             </div>
           </div>
 
-          <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-100 flex items-center justify-between">
-            <div>
-              <p className="text-sm font-medium text-slate-500 mb-1">Konversiya (Sotuv %)</p>
-              <h3 className="text-2xl font-bold text-slate-900">{stats.convRate}</h3>
-              <p className="text-xs text-slate-400 mt-1">Ko'tarmagan: {stats.noAnswer}</p>
-            </div>
-            <div className="w-12 h-12 bg-amber-50 rounded-full flex items-center justify-center text-amber-600">
-              <Target className="w-6 h-6" />
-            </div>
-          </div>
-
         </div>
 
-        {/* TARGET & SOURCE BREAKDOWN */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* SOURCE & BRANCH BREAKDOWN */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           
-          {/* Target card */}
-          <div className="lg:col-span-6 bg-white p-6 rounded-xl border border-slate-100 shadow-sm space-y-4">
-            <div className="flex justify-between items-center">
+          {/* SOURCE BREAKDOWN */}
+          <div className="bg-white p-6 rounded-xl border border-slate-100 shadow-sm space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <h3 className="font-semibold text-slate-800 flex items-center gap-2">
-                <Flame className="w-5 h-5 text-amber-500" /> Oylik Sotuv Rejasi
+                <Layers className="w-5 h-5 text-purple-500" /> Lidlar Manbasi
               </h3>
-              <span className="text-xs font-medium text-blue-700 bg-blue-50 px-2 py-1 rounded-md">
-                {stats.targetProgress}%
+              <span className="text-xs text-slate-600 font-bold bg-slate-100 px-3 py-1 rounded-lg border border-slate-200">
+                Jami: <strong className="text-slate-900 font-extrabold">{stats.totalLeads}</strong> ta lid
               </span>
             </div>
-            <div className="space-y-2">
-              <div className="flex justify-between text-sm font-medium">
-                <span className="text-slate-600">Tushum: <span className="text-emerald-600">{(stats.revenue || 0).toLocaleString()}</span></span>
-                <span className="text-slate-400">Reja: {(stats.targetRevenue || 25000000).toLocaleString()}</span>
-              </div>
-              <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
-                <div 
-                  className="h-full bg-blue-500 rounded-full transition-all duration-500" 
-                  style={{ width: `${Math.max(2, Math.min(100, stats.targetProgress))}%` }} 
-                />
-              </div>
-            </div>
-          </div>
 
-          {/* Source breakdown card */}
-          <div className="lg:col-span-6 bg-white p-6 rounded-xl border border-slate-100 shadow-sm space-y-4">
-            <h3 className="font-semibold text-slate-800 flex items-center gap-2">
-              <Layers className="w-5 h-5 text-purple-500" /> Lidlar Manbasi
-            </h3>
             <div className="space-y-3 text-xs">
               {stats.sourceBreakdown && stats.sourceBreakdown.length > 0 ? (
                 stats.sourceBreakdown.map((src, idx) => (
-                  <div key={idx} className="space-y-1">
+                  <div key={idx} className="p-3 bg-slate-50/80 border border-slate-200/80 rounded-xl space-y-1.5">
                     <div className="flex justify-between font-bold text-xs">
-                      <span className="text-slate-700 flex items-center gap-2">
-                        <span className={`w-2.5 h-2.5 rounded-full ${idx === 0 ? 'bg-pink-500' : idx === 1 ? 'bg-blue-500' : 'bg-emerald-500'}`} />
-                        {src.name}
+                      <span className="text-slate-700 flex items-center gap-2 truncate">
+                        <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${idx === 0 ? 'bg-pink-500' : idx === 1 ? 'bg-blue-500' : 'bg-emerald-500'}`} />
+                        <span className="truncate">{src.name}</span>
                       </span>
-                      <span className="text-slate-900 font-extrabold">{src.count} ta lid ({src.percent}%)</span>
+                      <span className="text-slate-900 font-extrabold shrink-0 ml-2">{src.count} ta ({src.percent}%)</span>
                     </div>
-                    <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden border border-slate-200">
+                    <div className="w-full h-2 bg-white rounded-full overflow-hidden border border-slate-200">
                       <div 
                         className={`h-full ${idx === 0 ? 'bg-gradient-to-r from-pink-500 to-rose-500' : idx === 1 ? 'bg-gradient-to-r from-blue-500 to-indigo-500' : 'bg-gradient-to-r from-emerald-500 to-teal-500'} rounded-full`} 
                         style={{ width: `${Math.max(4, src.percent)}%` }} 
@@ -319,7 +295,266 @@ export default function OperatorStatsPage() {
             </div>
           </div>
 
+          {/* BRANCH SALES BREAKDOWN */}
+          <div className="bg-white p-6 rounded-xl border border-slate-100 shadow-sm space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <h3 className="font-semibold text-slate-800 flex items-center gap-2">
+                <Building2 className="w-5 h-5 text-emerald-600" /> Filiallar Kesimida Sotuvlar
+              </h3>
+              <span className="text-xs text-slate-600 font-bold bg-slate-100 px-3 py-1 rounded-lg border border-slate-200">
+                Jami sotuv: <strong className="text-emerald-700 font-extrabold">{stats.totalSoldLeads ?? stats.bookedDeals ?? 0}</strong> ta lid
+              </span>
+            </div>
+
+            <div className="space-y-3 text-xs max-h-72 overflow-y-auto custom-scrollbar pr-1">
+              {stats.branchBreakdown && stats.branchBreakdown.length > 0 ? (
+                stats.branchBreakdown.map((br, idx) => (
+                  <div key={idx} className="p-3 bg-slate-50/80 border border-slate-200/80 rounded-xl space-y-1.5">
+                    <div className="flex justify-between font-bold text-xs">
+                      <span className="text-slate-700 flex items-center gap-2 truncate">
+                        <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                          br.name === 'Filial belgilanmagan' 
+                            ? 'bg-amber-400' 
+                            : idx === 0 ? 'bg-emerald-500' : idx === 1 ? 'bg-blue-500' : idx === 2 ? 'bg-purple-500' : 'bg-slate-400'
+                        }`} />
+                        <span className={`truncate ${br.name === 'Filial belgilanmagan' ? 'text-amber-700 italic font-semibold' : ''}`}>
+                          {br.name}
+                        </span>
+                      </span>
+                      <span className="text-slate-900 font-extrabold shrink-0 ml-2">
+                        {br.count} ta ({br.percent}%)
+                        {br.revenue > 0 && (
+                          <span className="text-emerald-600 font-bold ml-1.5 hidden sm:inline">
+                            · {br.revenue.toLocaleString()} so'm
+                          </span>
+                        )}
+                      </span>
+                    </div>
+                    <div className="w-full h-2 bg-white rounded-full overflow-hidden border border-slate-200">
+                      <div 
+                        className={`h-full ${
+                          br.name === 'Filial belgilanmagan'
+                            ? 'bg-gradient-to-r from-amber-400 to-amber-500'
+                            : idx === 0 ? 'bg-gradient-to-r from-emerald-500 to-teal-500' : idx === 1 ? 'bg-gradient-to-r from-blue-500 to-indigo-500' : 'bg-gradient-to-r from-purple-500 to-violet-500'
+                        } rounded-full`} 
+                        style={{ width: `${Math.max(4, br.percent)}%` }} 
+                      />
+                    </div>
+                  </div>
+                ))
+              ) : (
+                <div className="py-8 text-center text-slate-400 text-xs italic flex flex-col items-center justify-center gap-2">
+                  <Building2 className="w-8 h-8 text-slate-300" />
+                  <span>Tanlangan davrda sotuv bo'lgan lidlar mavjud emas</span>
+                </div>
+              )}
+            </div>
+          </div>
+
         </div>
+
+        {/* DAILY LEADS BY SOURCE BREAKDOWN (Kunbay Lidlar Dinamikasi) */}
+        {stats.dailyBreakdown && stats.dailyBreakdown.length > 0 && (
+          <div className="bg-white p-6 rounded-xl border border-slate-100 shadow-sm space-y-5">
+            {/* Header with Title and Mode Switcher */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
+              <div>
+                <h3 className="font-bold text-slate-900 text-base flex items-center gap-2">
+                  <Calendar className="w-5 h-5 text-indigo-600" />
+                  Kunlik Lidlar Dinamikasi (Manbalar kesimida)
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Tanlangan oydagi har bir kun bo'yicha Instagram AI, Instagram Ads va Operator lidlari taqsimoti
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <div className="flex bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs font-bold gap-1 shadow-2xs">
+                  <button
+                    type="button"
+                    onClick={() => setDailyViewMode('chart')}
+                    className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
+                      dailyViewMode === 'chart' ? 'bg-white text-indigo-600 shadow-sm font-black' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <BarChart3 className="w-3.5 h-3.5" />
+                    Grafik
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDailyViewMode('table')}
+                    className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
+                      dailyViewMode === 'table' ? 'bg-white text-indigo-600 shadow-sm font-black' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Grid className="w-3.5 h-3.5" />
+                    Jadval
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* DAILY AVERAGES PILL CARDS (Oydagi kunlar soniga bo'lingan o'rtacha ko'rsatkichlar) */}
+            {stats.dailyAverage && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="bg-indigo-50/70 border border-indigo-100 rounded-xl p-3">
+                  <p className="text-[11px] font-bold text-indigo-600/80 uppercase tracking-wider">O'rtacha Kunlik</p>
+                  <div className="flex items-baseline gap-1.5 mt-0.5">
+                    <span className="text-xl font-black text-indigo-950">{stats.dailyAverage.totalAvg}</span>
+                    <span className="text-xs font-semibold text-indigo-600">ta / kun</span>
+                  </div>
+                  <p className="text-[10px] text-indigo-500/80 mt-1 font-medium">Jami {stats.totalLeads} ta lid ({stats.dailyAverage.daysElapsed} kunda)</p>
+                </div>
+
+                <div className="bg-blue-50/70 border border-blue-100 rounded-xl p-3">
+                  <p className="text-[11px] font-bold text-blue-600/80 uppercase tracking-wider flex items-center gap-1">
+                    <span className="w-2 h-2 rounded-full bg-blue-500" /> Instagram Ads
+                  </p>
+                  <div className="flex items-baseline gap-1.5 mt-0.5">
+                    <span className="text-xl font-black text-blue-950">{stats.dailyAverage.metaAdsAvg}</span>
+                    <span className="text-xs font-semibold text-blue-600">ta / kun</span>
+                  </div>
+                  <p className="text-[10px] text-blue-500/80 mt-1 font-medium">Meta Direct reklamasi</p>
+                </div>
+
+                <div className="bg-purple-50/70 border border-purple-100 rounded-xl p-3">
+                  <p className="text-[11px] font-bold text-purple-600/80 uppercase tracking-wider flex items-center gap-1">
+                    <span className="w-2 h-2 rounded-full bg-purple-500" /> Instagram AI
+                  </p>
+                  <div className="flex items-baseline gap-1.5 mt-0.5">
+                    <span className="text-xl font-black text-purple-950">{stats.dailyAverage.aiAvg}</span>
+                    <span className="text-xs font-semibold text-purple-600">ta / kun</span>
+                  </div>
+                  <p className="text-[10px] text-purple-500/80 mt-1 font-medium">AI Bot suhbatlari</p>
+                </div>
+
+                <div className="bg-emerald-50/70 border border-emerald-100 rounded-xl p-3">
+                  <p className="text-[11px] font-bold text-emerald-600/80 uppercase tracking-wider flex items-center gap-1">
+                    <span className="w-2 h-2 rounded-full bg-emerald-500" /> Qo'lda (Operator)
+                  </p>
+                  <div className="flex items-baseline gap-1.5 mt-0.5">
+                    <span className="text-xl font-black text-emerald-950">{stats.dailyAverage.operatorAvg}</span>
+                    <span className="text-xs font-semibold text-emerald-600">ta / kun</span>
+                  </div>
+                  <p className="text-[10px] text-emerald-500/80 mt-1 font-medium">Operator yaratgan lidlar</p>
+                </div>
+              </div>
+            )}
+
+            {/* CHART VIEW */}
+            {dailyViewMode === 'chart' ? (
+              <div className="space-y-3">
+                <div className="flex items-center justify-end gap-4 text-xs font-bold text-slate-600 pr-2">
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-3 h-3 rounded-sm bg-blue-500" /> Instagram Ads
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-3 h-3 rounded-sm bg-purple-500" /> Instagram AI
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-3 h-3 rounded-sm bg-emerald-500" /> Operator
+                  </span>
+                </div>
+
+                <div className="h-72 w-full pt-2">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart 
+                      data={stats.dailyBreakdown} 
+                      margin={{ top: 10, right: 10, left: -20, bottom: 0 }}
+                    >
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                      <XAxis 
+                        dataKey="day" 
+                        axisLine={false} 
+                        tickLine={false} 
+                        tick={{ fill: '#64748b', fontSize: 11, fontWeight: 700 }} 
+                        dy={6}
+                      />
+                      <YAxis 
+                        axisLine={false} 
+                        tickLine={false} 
+                        tick={{ fill: '#94a3b8', fontSize: 11 }} 
+                      />
+                      <Tooltip 
+                        cursor={{ fill: '#f8fafc' }}
+                        content={({ active, payload }) => {
+                          if (active && payload && payload.length) {
+                            const data = payload[0].payload;
+                            return (
+                              <div className="bg-slate-900 text-white rounded-xl p-3 shadow-xl text-xs space-y-1.5 border border-slate-800">
+                                <div className="font-bold text-slate-300 border-b border-slate-800 pb-1 flex justify-between gap-4">
+                                  <span>{data.date}</span>
+                                  <span className="text-white font-extrabold">{data.total} ta lid</span>
+                                </div>
+                                <div className="space-y-1 pt-0.5 text-[11px]">
+                                  <div className="flex justify-between gap-4 text-blue-300 font-semibold">
+                                    <span>Instagram Ads:</span>
+                                    <span className="font-black text-white">{data.metaAds} ta</span>
+                                  </div>
+                                  <div className="flex justify-between gap-4 text-purple-300 font-semibold">
+                                    <span>Instagram AI:</span>
+                                    <span className="font-black text-white">{data.ai} ta</span>
+                                  </div>
+                                  <div className="flex justify-between gap-4 text-emerald-300 font-semibold">
+                                    <span>Operator:</span>
+                                    <span className="font-black text-white">{data.operator} ta</span>
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          }
+                          return null;
+                        }}
+                      />
+                      <Bar dataKey="metaAds" name="Instagram Ads" stackId="leads" fill="#3b82f6" />
+                      <Bar dataKey="ai" name="Instagram AI" stackId="leads" fill="#a855f7" />
+                      <Bar dataKey="operator" name="Operator" stackId="leads" fill="#10b981" radius={[4, 4, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+            ) : (
+              /* TABLE VIEW */
+              <div className="overflow-x-auto border border-slate-200/80 rounded-xl">
+                <table className="w-full text-left text-xs text-slate-600">
+                  <thead className="bg-slate-50 text-[11px] font-black uppercase tracking-wider text-slate-500 border-b border-slate-200">
+                    <tr>
+                      <th className="py-2.5 px-4">Sana</th>
+                      <th className="py-2.5 px-4 text-blue-700">Instagram Ads (Meta Direct)</th>
+                      <th className="py-2.5 px-4 text-purple-700">Instagram AI</th>
+                      <th className="py-2.5 px-4 text-emerald-700">Operator</th>
+                      <th className="py-2.5 px-4 text-right">Jami Lidlar</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {stats.dailyBreakdown.filter(d => d.total > 0).map((row, idx) => (
+                      <tr key={idx} className="hover:bg-slate-50/80 transition-colors">
+                        <td className="py-2.5 px-4 font-bold text-slate-900 flex items-center gap-2">
+                          <span className="w-2 h-2 rounded-full bg-slate-300" />
+                          {row.date}
+                        </td>
+                        <td className="py-2.5 px-4 font-semibold text-blue-600">{row.metaAds > 0 ? `${row.metaAds} ta` : '-'}</td>
+                        <td className="py-2.5 px-4 font-semibold text-purple-600">{row.ai > 0 ? `${row.ai} ta` : '-'}</td>
+                        <td className="py-2.5 px-4 font-semibold text-emerald-600">{row.operator > 0 ? `${row.operator} ta` : '-'}</td>
+                        <td className="py-2.5 px-4 text-right">
+                          <span className={`inline-block font-black px-2 py-0.5 rounded-lg text-xs ${
+                            row.total >= 40 
+                              ? 'bg-rose-100 text-rose-700 font-extrabold' 
+                              : row.total >= 20 
+                              ? 'bg-blue-100 text-blue-700' 
+                              : 'bg-slate-100 text-slate-800'
+                          }`}>
+                            {row.total} ta
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* MONTHLY LEADS CHART */}
         {stats.monthlyLeads && stats.monthlyLeads.length > 0 && (
@@ -358,40 +593,6 @@ export default function OperatorStatsPage() {
           </div>
         )}
 
-        {/* QUICK NAVIGATION ACTION CARDS */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
-          <Link
-            to="/operator/pipeline"
-            className="p-5 bg-white rounded-xl border border-slate-100 shadow-sm hover:border-slate-300 transition-colors flex items-center justify-between group"
-          >
-            <div className="flex items-center gap-4">
-              <div className="w-10 h-10 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
-                <Kanban className="w-5 h-5" />
-              </div>
-              <div>
-                <h4 className="font-semibold text-sm text-slate-800">Sotuv Voronkasiga O'tish</h4>
-                <p className="text-xs text-slate-500 mt-0.5">{leads.length} ta umumiy lidlar bazasi</p>
-              </div>
-            </div>
-            <ArrowRight className="w-5 h-5 text-slate-300 group-hover:text-blue-500 group-hover:translate-x-1 transition-all" />
-          </Link>
-
-          <Link
-            to="/operator/calls"
-            className="p-5 bg-white rounded-xl border border-slate-100 shadow-sm hover:border-slate-300 transition-colors flex items-center justify-between group"
-          >
-            <div className="flex items-center gap-4">
-              <div className="w-10 h-10 rounded-lg bg-purple-50 text-purple-600 flex items-center justify-center">
-                <History className="w-5 h-5" />
-              </div>
-              <div>
-                <h4 className="font-semibold text-sm text-slate-800">Qo'ng'iroqlar Tarixiga O'tish</h4>
-                <p className="text-xs text-slate-500 mt-0.5">Audio yozuvlar va muloqotlar</p>
-              </div>
-            </div>
-            <ArrowRight className="w-5 h-5 text-slate-300 group-hover:text-purple-500 group-hover:translate-x-1 transition-all" />
-          </Link>
-        </div>
 
       </div>
       )}

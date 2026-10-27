@@ -6,6 +6,7 @@ import api from '../../lib/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { CalendarDays, AlertTriangle, Clock, CheckCircle, User, Search, Loader2, Sparkles } from 'lucide-react';
 import ManageBookingModal from '../../components/admin/ManageBookingModal';
+import { matchesSearch } from '../../utils/transliterate';
 
 export default function RentersPage() {
   const { user } = useAuth();
@@ -147,12 +148,12 @@ export default function RentersPage() {
       })
       .filter(r => {
         if (!searchQuery) return true;
-        const q = searchQuery.toLowerCase();
-        const roomNum = r.room?.roomNumber?.toLowerCase() || '';
-        const guestName = `${r.primaryGuest?.firstName || ''} ${r.primaryGuest?.lastName || ''}`.toLowerCase();
-        const phone = r.primaryGuest?.phone?.toLowerCase() || '';
-        return roomNum.includes(q) || guestName.includes(q) || phone.includes(q);
+        const roomNum = r.room?.roomNumber || '';
+        const guestName = `${r.primaryGuest?.firstName || ''} ${r.primaryGuest?.lastName || ''}`;
+        const phone = r.primaryGuest?.phone || '';
+        return matchesSearch(roomNum, searchQuery) || matchesSearch(guestName, searchQuery) || matchesSearch(phone, searchQuery);
       })
+
       .sort((a, b) => {
         const roomA = a.room?.roomNumber || '';
         const roomB = b.room?.roomNumber || '';

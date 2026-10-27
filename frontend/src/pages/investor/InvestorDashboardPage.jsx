@@ -74,6 +74,7 @@ export default function InvestorDashboardPage() {
   const totalAvailableDays = (metrics.totalRooms || 0) * daysWithData;
   const monthlyOccupancyRate = totalAvailableDays > 0 ? ((totalBandDays / totalAvailableDays) * 100).toFixed(1) : 0;
   const averagePrice = totalBandDays > 0 ? Math.round((metrics.totalRevenue || 0) / totalBandDays) : 0;
+  const avgDailyRooms = daysWithData > 0 ? (totalBandDays / daysWithData).toFixed(1) : 0;
 
   // Owner dashboard uslubidagi gradient kartochkalar
   const kpis = [
@@ -377,8 +378,12 @@ export default function InvestorDashboardPage() {
                 <h3 className="text-[17px] font-bold text-slate-800 tracking-tight flex items-center justify-center gap-2">
                   <BedDouble className="text-indigo-600" size={20} /> Mehmonxonaning bandligi
                 </h3>
-                <p className="text-[13px] text-slate-500 font-medium mt-1">
-                  Xonalar bo'yicha % nisbat .... <span className="text-emerald-600 font-semibold ml-1">({monthlyOccupancyRate}% oylik bandlik)</span> <span className="text-indigo-600 font-semibold ml-2">(O'rtacha narx: {averagePrice.toLocaleString('ru-RU')} so'm)</span>
+                <p className="text-[13px] font-semibold mt-1 flex items-center justify-center gap-2 flex-wrap text-slate-600">
+                  <span className="text-emerald-600">{monthlyOccupancyRate}% oylik bandlik</span>
+                  <span className="text-slate-300 font-normal">•</span>
+                  <span className="text-indigo-600">O'rtacha narx: {averagePrice.toLocaleString('ru-RU')} so'm</span>
+                  <span className="text-slate-300 font-normal">•</span>
+                  <span className="text-purple-600">Sotilgan xonalar: {totalBandDays.toLocaleString('ru-RU')} ta <span className="text-purple-500/80 font-normal">[kuniga o'rtacha {avgDailyRooms} ta]</span></span>
                 </p>
               </div>
               <div className="h-72 w-full mt-4">

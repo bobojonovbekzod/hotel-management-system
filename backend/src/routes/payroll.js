@@ -8,6 +8,13 @@ const prisma = new PrismaClient();
 // Fqat owner, director, supervisor uchun
 const canManagePayroll = (role) => ['owner', 'director', 'supervisor'].includes(role);
 
+// Oylik hisob-kitoblaridagi 16 so'm, 22 so'm kabi mayda qoldiqlarni yo'qotish uchun
+// Eng yaqin 100 so'mgacha yaxlitlash:
+const roundSalary = (amount) => {
+  if (!amount || isNaN(amount)) return 0;
+  return Math.round(amount / 100) * 100;
+};
+
 // GET /api/payroll - Filial bo'yicha barcha xodimlarning maosh hisobotini olish
 router.get('/', authenticate, authorize('owner', 'director'), async (req, res) => {
   try {
@@ -206,6 +213,7 @@ router.get('/', authenticate, authorize('owner', 'director'), async (req, res) =
         const cleanedRoomsCount = cleaningMap[user.id] || 0;
         shiftEarnings = cleanedRoomsCount * effectiveSalary;
       }
+      shiftEarnings = roundSalary(shiftEarnings);
 
       let effectiveKpiPercentage = user.kpiPercentage || 0;
       let appliedKpiThreshold = null;
@@ -240,10 +248,10 @@ router.get('/', authenticate, authorize('owner', 'director'), async (req, res) =
       }
 
       if (effectiveKpiPercentage > 0) {
-        kpiEarnings = totalShiftIncome * (effectiveKpiPercentage / 100);
+        kpiEarnings = roundSalary(totalShiftIncome * (effectiveKpiPercentage / 100));
       }
 
-      const baseSalary = appliedFixedSalary !== null ? appliedFixedSalary : (effectiveSalaryType === 'static' ? effectiveSalary : shiftEarnings);
+      const baseSalary = roundSalary(appliedFixedSalary !== null ? appliedFixedSalary : (effectiveSalaryType === 'static' ? effectiveSalary : shiftEarnings));
 
       const userTx = txMap[user.id] || { advance: 0, penalty: 0, bonus: 0, salary_payment: 0 };
       const totalAdvances = userTx.advance;
@@ -251,7 +259,7 @@ router.get('/', authenticate, authorize('owner', 'director'), async (req, res) =
       const totalBonuses = userTx.bonus;
       const totalPaid = userTx.salary_payment;
 
-      const totalPayable = baseSalary + kpiEarnings + totalBonuses - totalAdvances - totalPenalties - totalPaid;
+      const totalPayable = roundSalary(baseSalary + kpiEarnings + totalBonuses - totalAdvances - totalPenalties - totalPaid);
 
       const hasWorkInBranch = dayShifts > 0 || nightShifts > 0 || attendances > 0 || (cleaningMap[user.id] || 0) > 0 || (totalAdvances+totalPenalties+totalBonuses+totalPaid) > 0;
 
@@ -307,6 +315,181 @@ router.get('/', authenticate, authorize('owner', 'director'), async (req, res) =
   } catch (error) {
     console.error(error);
     res.status(500).json({ success: false, message: 'Server xatosi.' });
+  }
+});
+
+// GET /api/payroll/director-kpi - Filial direktorlari KPI ko'rsatkichlari (RevPAR, Zagruzka, ADR, Tushum)
+router.get('/director-kpi', authenticate, authorize('owner'), async (req, res) => {
+  try {
+    const { month, branchId } = req.query; // month formati: 'YYYY-MM'
+
+    let startDate, endDate, year, m;
+    if (month && typeof month === 'string' && month.includes('-')) {
+      const parts = month.split('-').map(Number);
+      year = parts[0];
+      m = parts[1];
+      // Smena biznes kuni chegarasi: 1-sana 08:00 dan keyingi oy 1-sanasi 07:59:59 gacha (Dashboard bilan 100% mos)
+      startDate = new Date(year, m - 1, 1, 8, 0, 0, 0);
+      endDate = new Date(year, m, 1, 7, 59, 59, 999);
+    } else {
+      const now = new Date();
+      year = now.getFullYear();
+      m = now.getMonth() + 1;
+      startDate = new Date(year, m - 1, 1, 8, 0, 0, 0);
+      endDate = new Date(year, m, 1, 7, 59, 59, 999);
+    }
+
+    const daysInMonth = new Date(year, m, 0).getDate();
+    const nowMoment = new Date();
+    const isCurrentMonth = (nowMoment.getFullYear() === year && (nowMoment.getMonth() + 1) === m);
+    const daysEvaluated = isCurrentMonth ? Math.max(1, Math.min(nowMoment.getDate(), daysInMonth)) : daysInMonth;
+    const targetMonthStr = `${year}-${String(m).padStart(2, '0')}`;
+
+    let branchFilter = { companyId: req.user.companyId, isActive: true };
+    if (req.user.role === 'director') {
+      branchFilter.id = req.user.branchId;
+    } else if (branchId) {
+      branchFilter.id = parseInt(branchId);
+    }
+
+    const branches = await prisma.branch.findMany({
+      where: branchFilter,
+      include: {
+        users: {
+          where: { role: 'director', isActive: true },
+          select: { id: true, name: true, phone: true, salary: true, salaryType: true }
+        }
+      },
+      orderBy: { id: 'asc' }
+    });
+
+    const branchMetrics = [];
+
+    for (const branch of branches) {
+      const totalRooms = await prisma.room.count({
+        where: { branchId: branch.id }
+      });
+
+      const bookings = await prisma.booking.findMany({
+        where: {
+          branchId: branch.id,
+          status: { in: ['active', 'checked_out'] },
+          checkIn: { lte: endDate },
+          OR: [
+            { checkOutActual: { gte: startDate } },
+            { checkOutExpected: { gte: startDate }, status: 'active' }
+          ]
+        },
+        select: {
+          id: true,
+          roomId: true,
+          checkIn: true,
+          checkOutActual: true,
+          checkOutExpected: true,
+          status: true,
+          totalPrice: true,
+          room: { select: { pricePerNight: true } }
+        }
+      });
+
+      let soldRoomNights = 0;
+      let totalRoomRevenue = 0;
+
+      for (let day = 1; day <= daysEvaluated; day++) {
+        const curDayStart = new Date(year, m - 1, day, 0, 0, 0, 0);
+        const curDayEnd = new Date(year, m - 1, day, 23, 59, 59, 999);
+
+        const occupiedRoomsToday = new Map();
+        for (const b of bookings) {
+          const checkIn = new Date(b.checkIn);
+          const checkOut = b.status === 'checked_out' && b.checkOutActual ? new Date(b.checkOutActual) : new Date(b.checkOutExpected);
+          if (checkIn <= curDayEnd && checkOut >= curDayStart) {
+            const nights = Math.max(1, Math.round((checkOut - checkIn) / (1000 * 60 * 60 * 24)));
+            const dailyRate = b.totalPrice > 0 ? (b.totalPrice / nights) : (b.room?.pricePerNight || 0);
+            occupiedRoomsToday.set(b.roomId, dailyRate);
+          }
+        }
+        soldRoomNights += occupiedRoomsToday.size;
+        for (const rate of occupiedRoomsToday.values()) {
+          totalRoomRevenue += rate;
+        }
+      }
+
+      const payments = await prisma.payment.findMany({
+        where: {
+          booking: { branchId: branch.id },
+          createdAt: { gte: startDate, lte: endDate }
+        },
+        select: { amount: true, method: true, type: true }
+      });
+      const totalPaidRevenue = payments.reduce((sum, p) => sum + p.amount, 0);
+
+      const capacityRoomNights = totalRooms * daysEvaluated;
+      const totalMonthCapacityRoomNights = totalRooms * daysInMonth;
+      const occupancyRate = capacityRoomNights > 0 ? Math.round((soldRoomNights / capacityRoomNights) * 1000) / 10 : 0;
+      const adr = soldRoomNights > 0 ? Math.round(totalPaidRevenue / soldRoomNights) : 0;
+      const revPar = capacityRoomNights > 0 ? Math.round(totalPaidRevenue / capacityRoomNights) : 0;
+      const avgDailySoldRooms = daysEvaluated > 0 ? Math.round((soldRoomNights / daysEvaluated) * 10) / 10 : 0;
+
+      branchMetrics.push({
+        branch: {
+          id: branch.id,
+          name: branch.name,
+          directors: branch.users || []
+        },
+        metrics: {
+          month: targetMonthStr,
+          daysInMonth,
+          daysEvaluated,
+          isCurrentMonth,
+          totalRooms,
+          capacityRoomNights,
+          totalMonthCapacityRoomNights,
+          soldRoomNights,
+          avgDailySoldRooms,
+          occupancyRate, // foizda, masalan: 78.4
+          adr, // o'rtacha xona narxi (so'm)
+          totalRoomRevenue: totalPaidRevenue, // Dashboarddagi Jami tushum (Kassa) bilan 100% bir xil
+          totalPaidRevenue: totalPaidRevenue,
+          revPar // 1 ta xonaga to'g'ri kelgan daromad (so'm)
+        }
+      });
+    }
+
+    const totalRoomsAll = branchMetrics.reduce((sum, b) => sum + b.metrics.totalRooms, 0);
+    const capacityRoomNightsAll = branchMetrics.reduce((sum, b) => sum + b.metrics.capacityRoomNights, 0);
+    const soldRoomNightsAll = branchMetrics.reduce((sum, b) => sum + b.metrics.soldRoomNights, 0);
+    const totalPaidRevenueAll = branchMetrics.reduce((sum, b) => sum + b.metrics.totalPaidRevenue, 0);
+    const totalRoomRevenueAll = totalPaidRevenueAll;
+
+    const overallOccupancyRate = capacityRoomNightsAll > 0 ? Math.round((soldRoomNightsAll / capacityRoomNightsAll) * 1000) / 10 : 0;
+    const overallAdr = soldRoomNightsAll > 0 ? Math.round(totalPaidRevenueAll / soldRoomNightsAll) : 0;
+    const overallRevPar = capacityRoomNightsAll > 0 ? Math.round(totalPaidRevenueAll / capacityRoomNightsAll) : 0;
+
+    res.json({
+      success: true,
+      data: {
+        month: targetMonthStr,
+        daysInMonth,
+        daysEvaluated,
+        isCurrentMonth,
+        summary: {
+          totalBranches: branchMetrics.length,
+          totalRooms: totalRoomsAll,
+          capacityRoomNights: capacityRoomNightsAll,
+          soldRoomNights: soldRoomNightsAll,
+          occupancyRate: overallOccupancyRate,
+          adr: overallAdr,
+          totalRoomRevenue: totalRoomRevenueAll,
+          totalPaidRevenue: totalPaidRevenueAll,
+          revPar: overallRevPar
+        },
+        branches: branchMetrics
+      }
+    });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: 'Server xatosi: KPI ma\'lumotlarini yuklab bo\'lmadi.' });
   }
 });
 
@@ -373,8 +556,8 @@ router.get('/:userId', authenticate, async (req, res) => {
       if (t.type === 'salary_payment') totalPaid += t.amount;
     });
 
-    const baseSalary = user.salaryType === 'static' ? user.salary : shiftEarnings;
-    const currentBalance = baseSalary + totalBonuses - totalAdvances - totalPenalties - totalPaid;
+    const baseSalary = roundSalary(user.salaryType === 'static' ? user.salary : shiftEarnings);
+    const currentBalance = roundSalary(baseSalary + totalBonuses - totalAdvances - totalPenalties - totalPaid);
 
     res.json({
       success: true,

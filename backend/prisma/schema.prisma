@@ -43,6 +43,7 @@ model Company {
   candidates            Candidate[]
   guestRequests         GuestRequest[]
   guestChatMessages     GuestChatMessage[]
+  guestFeedbacks        GuestFeedback[]
   receipts              Receipt[]
 
   @@map("companies")
@@ -90,6 +91,7 @@ model Branch {
   candidates            Candidate[]
   guestRequests         GuestRequest[]
   guestChatMessages     GuestChatMessage[]
+  guestFeedbacks        GuestFeedback[]
   receipts              Receipt[]
 
   @@map("branches")
@@ -139,6 +141,7 @@ model User {
   operatorCallLogs          LeadCallLog[]          @relation("OperatorCallLogs")
   salaryHistories           UserSalaryHistory[]
   resolvedGuestRequests     GuestRequest[]         @relation("ResolvedGuestRequests")
+  staffFeedbacks            GuestFeedback[]        @relation("StaffFeedbacks")
 
   @@map("users")
 }
@@ -352,7 +355,7 @@ enum ShiftStatus {
 model Expense {
   id               Int      @id @default(autoincrement())
   companyId        Int
-  branchId         Int
+  branchId         Int?
   adminId          Int
   shiftId          Int?
   categoryId       Int
@@ -364,7 +367,7 @@ model Expense {
   createdAt        DateTime @default(now())
 
   company  Company         @relation(fields: [companyId], references: [id])
-  branch   Branch          @relation(fields: [branchId], references: [id])
+  branch   Branch?         @relation(fields: [branchId], references: [id])
   admin    User            @relation(fields: [adminId], references: [id])
   shift    Shift?          @relation(fields: [shiftId], references: [id])
   category ExpenseCategory @relation(fields: [categoryId], references: [id])
@@ -750,6 +753,27 @@ model GuestChatMessage {
   branch    Branch   @relation(fields: [branchId], references: [id])
 
   @@map("guest_chat_messages")
+}
+
+model GuestFeedback {
+  id                  Int       @id @default(autoincrement())
+  companyId           Int       @default(1)
+  branchId            Int
+  roomNumber          String
+  type                String    // 'hotel' or 'staff'
+  rating              Int       // 1 to 5
+  comment             String?   @db.Text
+  translatedCommentUz String?   @db.Text
+  targetUserId        Int?      // Staff User ID if type === 'staff'
+  guestName           String?
+  guestLanguage       String?   @default("uz")
+  createdAt           DateTime  @default(now())
+
+  company    Company  @relation(fields: [companyId], references: [id])
+  branch     Branch   @relation(fields: [branchId], references: [id])
+  targetUser User?    @relation("StaffFeedbacks", fields: [targetUserId], references: [id])
+
+  @@map("guest_feedbacks")
 }
 
 // --- KVITANSIYA / YASHAGANLIK TO'G'RISIDA MA'LUMOTNOMA (RECEIPTS & INVOICES) ---
