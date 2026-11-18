@@ -29,13 +29,14 @@ const ReceiptsPage = lazy(() => import('./pages/admin/ReceiptsPage'));
 const CompaniesPage = lazy(() => import('./pages/superadmin/CompaniesPage'));
 const OwnerDashboard = lazy(() => import('./pages/owner/DashboardPage'));
 const AIAssistantPage = lazy(() => import('./pages/owner/AIAssistantPage'));
+const MarketingPage = lazy(() => import('./pages/marketing/MarketingPage'));
 const BranchesPage = lazy(() => import('./pages/owner/BranchesPage'));
 const RoomsPage = lazy(() => import('./pages/owner/RoomsPage'));
 const ShiftIssuesPage = lazy(() => import('./pages/owner/ShiftIssuesPage'));
 const StaffPage = lazy(() => import('./pages/staff/StaffPage'));
-const DevicesPage = lazy(() => import('./pages/admin/DevicesPage'));
 const AttendancePage = lazy(() => import('./pages/admin/AttendancePage'));
 const PayrollPage = lazy(() => import('./pages/owner/PayrollPage'));
+const FinancePage = lazy(() => import('./pages/owner/FinancePage'));
 const HRDashboardPage = lazy(() => import('./pages/owner/HRDashboardPage'));
 const CandidatesPage = lazy(() => import('./pages/admin/CandidatesPage'));
 
@@ -102,6 +103,7 @@ function getDefaultRoute(role) {
   if (role === 'cleaner') return '/cleaner/dashboard';
   if (role === 'operator') return '/operator/statistics';
   if (role === 'investor') return '/investor/dashboard';
+  if (role === 'marketer') return '/marketing/dashboard';
   return '/login';
 }
 
@@ -342,6 +344,11 @@ function AppRoutes() {
           <OwnerDashboard />
         </ProtectedRoute>
       } />
+      <Route path="/marketing/dashboard" element={
+        <ProtectedRoute allowedRoles={['marketer', 'owner', 'superadmin']}>
+          <MarketingPage />
+        </ProtectedRoute>
+      } />
       <Route path="/owner/ai-assistant" element={
         <ProtectedRoute allowedRoles={['owner', 'superadmin']}>
           <AIAssistantPage />
@@ -365,6 +372,11 @@ function AppRoutes() {
       <Route path="/owner/payroll" element={
         <ProtectedRoute allowedRoles={['owner']}>
           <PayrollPage />
+        </ProtectedRoute>
+      } />
+      <Route path="/owner/finance" element={
+        <ProtectedRoute allowedRoles={['owner']}>
+          <FinancePage />
         </ProtectedRoute>
       } />
       <Route path="/owner/hr" element={
@@ -395,11 +407,6 @@ function AppRoutes() {
       <Route path="/owner/expenses" element={
         <ProtectedRoute allowedRoles={['owner']}>
           <AdminExpensesPage />
-        </ProtectedRoute>
-      } />
-      <Route path="/owner/devices" element={
-        <ProtectedRoute allowedRoles={['owner']}>
-          <DevicesPage />
         </ProtectedRoute>
       } />
       <Route path="/owner/settings" element={
@@ -472,11 +479,6 @@ function AppRoutes() {
       <Route path="/supervisor/branches" element={
         <ProtectedRoute allowedRoles={['supervisor', 'owner']}>
           <BranchesPage />
-        </ProtectedRoute>
-      } />
-      <Route path="/supervisor/devices" element={
-        <ProtectedRoute allowedRoles={['supervisor', 'owner']}>
-          <DevicesPage />
         </ProtectedRoute>
       } />
       <Route path="/supervisor/reports" element={

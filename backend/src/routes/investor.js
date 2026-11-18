@@ -71,7 +71,8 @@ router.get('/dashboard', authenticate, authorize('investor', 'owner', 'director'
       cash: payments.filter(p => p.method === 'cash').reduce((sum, p) => sum + (p.amount || 0), 0),
       card: payments.filter(p => p.method === 'card' || p.method === 'terminal').reduce((sum, p) => sum + (p.amount || 0), 0),
       qrcode: payments.filter(p => p.method === 'qrcode' || p.method === 'qr').reduce((sum, p) => sum + (p.amount || 0), 0),
-      transfer: payments.filter(p => p.method === 'transfer').reduce((sum, p) => sum + (p.amount || 0), 0)
+      transfer: payments.filter(p => p.method === 'transfer').reduce((sum, p) => sum + (p.amount || 0), 0),
+      perechisleniya: payments.filter(p => p.method === 'perechisleniya').reduce((sum, p) => sum + (p.amount || 0), 0)
     };
 
     // 2. Total Expenses (Xarajatlar in target month)

@@ -131,7 +131,7 @@ export default function PayrollPage() {
       "Ushlanmalar (so'm)": item.stats.totalAdvances + item.stats.totalPenalties,
       "Berilgan maosh (so'm)": item.stats.totalPaid,
       "Qoldiq (so'm)": item.stats.totalPayable,
-      "Jami hisoblangan oylik (so'm)": (item.stats.totalAdvances || 0) + (item.stats.totalPayable || 0)
+      "Jami hisoblangan oylik (so'm)": item.stats.totalEarned
     }));
 
     const ws = XLSX.utils.json_to_sheet(dataToExport);
@@ -183,7 +183,7 @@ export default function PayrollPage() {
   const totalPenaltiesSum = report.reduce((sum, item) => sum + (item.stats.totalPenalties || 0), 0);
   const totalAdvancesSum = report.reduce((sum, item) => sum + (item.stats.totalAdvances || 0), 0);
   const totalPayableSum = report.reduce((sum, item) => sum + (item.stats.totalPayable || 0), 0);
-  const totalEarnedSum = report.reduce((sum, item) => sum + ((item.stats.totalAdvances || 0) + (item.stats.totalPayable || 0)), 0);
+  const totalEarnedSum = report.reduce((sum, item) => sum + (item.stats.totalEarned || 0), 0);
   
   const [year, monthNum] = filterMonth.split('-');
   const months = ['Yanvar', 'Fevral', 'Mart', 'Aprel', 'May', 'Iyun', 'Iyul', 'Avgust', 'Sentabr', 'Oktabr', 'Noyabr', 'Dekabr'];
@@ -535,7 +535,7 @@ export default function PayrollPage() {
 
                           <td className="table-td text-right border-l border-slate-200 bg-blue-50/40">
                             <span className="text-base font-bold text-blue-700">
-                              {((item.stats.totalAdvances || 0) + (item.stats.totalPayable || 0)).toLocaleString()}
+                              {(item.stats.totalEarned || 0).toLocaleString()}
                             </span>
                           </td>
 
@@ -981,7 +981,7 @@ export function FinanceActionModal({ user, month, onClose, currentUser }) {
         userId: user.id,
         type: txType,
         amount: parsedAmount,
-        description: txDesc,
+        description: txDesc.trim(),
         month,
         date: txDate
       });
@@ -1101,8 +1101,14 @@ export function FinanceActionModal({ user, month, onClose, currentUser }) {
             </div>
 
             <div>
-              <label className="label font-semibold text-slate-800">Izoh (ixtiyoriy)</label>
-              <textarea className="input-field min-h-[80px]" placeholder="Sababi..." value={txDesc} onChange={e => setTxDesc(e.target.value)}></textarea>
+              <label className="label font-semibold text-slate-800">{txType === 'penalty' ? 'Jarima sababi (ixtiyoriy)' : 'Izoh (ixtiyoriy)'}</label>
+              <textarea
+                className="input-field min-h-[80px]"
+                placeholder={txType === 'penalty' ? 'Masalan: smenaga 30 daqiqa kechikdi' : 'Sababi...'}
+                value={txDesc}
+                onChange={e => setTxDesc(e.target.value)}
+                maxLength={500}
+              ></textarea>
             </div>
 
             <div className="flex gap-3 pt-2">
@@ -1146,11 +1152,15 @@ export function FinanceActionModal({ user, month, onClose, currentUser }) {
                           </span>
                         )}
                       </div>
-                      {tx.description && (
-                        <p className="text-xs text-slate-600 italic truncate max-w-md" title={tx.description}>
-                          {tx.description}
-                        </p>
-                      )}
+                      {tx.description ? (
+                        tx.type === 'penalty' ? (
+                          <p className="text-xs text-red-800 bg-red-50 border border-red-100 rounded-md px-2 py-1 mt-1 whitespace-pre-wrap break-words">
+                            <span className="font-bold">Sababi:</span> {tx.description}
+                          </p>
+                        ) : (
+                          <p className="text-xs text-slate-600 italic whitespace-pre-wrap break-words">{tx.description}</p>
+                        )
+                      ) : null}
                     </div>
                     <span className="font-mono text-sm font-bold text-slate-900 mr-3 shrink-0">{tx.amount.toLocaleString()}</span>
                     {(currentUser?.role === 'owner' || currentUser?.role === 'director') && (

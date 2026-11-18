@@ -2,7 +2,7 @@ const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const { PrismaClient } = require('@prisma/client');
-const { authenticate, authorize } = require('../middleware/auth');
+const { authenticate, authorize, disabledBotEndpoint } = require('../middleware/auth');
 
 const router = express.Router();
 const prisma = new PrismaClient();
@@ -390,7 +390,7 @@ router.post('/cancel', authenticate, authorize('cleaner', 'admin', 'director', '
 });
 
 // POST /api/cleaning-tasks/bot-start - Telegram Mini App (No JWT token needed)
-router.post('/bot-start', express.json({ limit: '10mb' }), async (req, res) => {
+router.post('/bot-start', disabledBotEndpoint, express.json({ limit: '10mb' }), async (req, res) => {
   try {
     const { taskId, userId, photoBefore } = req.body;
     const targetUserId = parseInt(userId);
@@ -427,7 +427,7 @@ router.post('/bot-start', express.json({ limit: '10mb' }), async (req, res) => {
 });
 
 // POST /api/cleaning-tasks/bot-finish - Telegram Mini App (No JWT token needed)
-router.post('/bot-finish', express.json({ limit: '10mb' }), async (req, res) => {
+router.post('/bot-finish', disabledBotEndpoint, express.json({ limit: '10mb' }), async (req, res) => {
   try {
     const { taskId, userId, photoAfter } = req.body;
     const targetUserId = parseInt(userId);

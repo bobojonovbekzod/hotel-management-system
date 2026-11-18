@@ -78,7 +78,11 @@ const guestPublicLimiter = createRateLimiter({ windowMs: 60000, max: 300, messag
 const guestRequestLimiter = createRateLimiter({ windowMs: 60000, max: 60, message: "Iltimos, bir necha soniya kuting." });
 const guestChatLimiter = createRateLimiter({ windowMs: 60000, max: 100, message: "Iltimos, bir necha soniya kuting." });
 
+// Frontend xato hisobotlari (ErrorBoundary) uchun
+const clientErrorLimiter = createRateLimiter({ windowMs: 60000, max: 10, message: "Juda ko'p xato hisoboti." });
+
 module.exports = {
+  clientErrorLimiter,
   createRateLimiter,
   sanitizeText,
   guestPublicLimiter,

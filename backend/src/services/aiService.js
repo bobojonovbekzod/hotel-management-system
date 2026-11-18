@@ -1,6 +1,7 @@
 const { OpenAI } = require('openai');
 const { PrismaClient } = require('@prisma/client');
 const axios = require('axios');
+const { createLeadFromCandidate } = require('./metaLeadsService');
 const prisma = new PrismaClient();
 
 const openai = new OpenAI({
@@ -794,30 +795,43 @@ async function handleInstagramMessage(senderId, text, io) {
   }
 }
 
+// Reklamadan kelgan suhbatni saqlaymiz: odam telefon qoldirib lid yaratilganda reklama ID si lidga yoziladi
+async function rememberAdReferral(igUserId, referral) {
+  const adId = String(referral.ad_id || '');
+  if (!/^\d{5,25}$/.test(adId)) return;
+  const title = referral.ads_context_data?.ad_title ? String(referral.ads_context_data.ad_title).slice(0, 200) : null;
+  await prisma.igReferral.upsert({
+    where: { igUserId: String(igUserId) },
+    create: { igUserId: String(igUserId), adId, adTitle: title, source: referral.source || null },
+    update: { adId, adTitle: title, source: referral.source || null },
+  });
+  console.log(`[REFERRAL] ${igUserId} reklama ${adId} orqali yozdi`);
+}
+
 async function saveLead(instagramId, name, phone, io) {
   try {
-    const newLead = await prisma.lead.create({
-      data: {
-        companyId: 1, // Default company
-        name: name,
-        phone: phone,
-        source: 'Instagram AI',
-        stage: 'new',
-        notes: `Instagram ID: ${instagramId}`
-      }
-    });
-    console.log('New Lead created from Instagram:', newLead.id);
-
-    // Notify via Socket.io
-    if (io) {
-      io.emit('new_lead', newLead);
-    }
+    // Oxirgi 30 kun ichida reklamadan kelgan bo'lsa, reklama ID sini yozamiz
+    const ref = await prisma.igReferral.findFirst({
+      where: { igUserId: String(instagramId), updatedAt: { gte: new Date(Date.now() - 30 * 86400000) } },
+      select: { adId: true },
+    }).catch(() => null);
+    const created = await createLeadFromCandidate({
+      companyId: 1,
+      name,
+      phone,
+      region: null,
+      source: 'Instagram AI',
+      notes: `Instagram ID: ${instagramId}`,
+      adId: ref?.adId || null,
+    }, io);
+    console.log('New Lead created from Instagram:', created.dbId);
   } catch (error) {
     console.error('Error saving lead:', error);
   }
 }
 
 module.exports = {
+  rememberAdReferral,
   handleInstagramMessage,
   handleOperatorTakeover,
   recordIncomingGreeting,

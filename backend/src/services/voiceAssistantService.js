@@ -1715,10 +1715,10 @@ async function clearCallLogs() {
       await ssh.connect({
         host: '89.126.208.59',
         username: 'root',
-        password: String.raw`Je%K8$Q42R7H%IH`,
+        password: process.env.ASTERISK_SSH_PASSWORD,
         readyTimeout: 10000
       });
-      await ssh.execCommand("mysql -u asteriskuser -pServer@123 asteriskcdrdb -e \"DELETE FROM cdr WHERE dst LIKE '%337110555%' OR dcontext LIKE '%custom-ai%';\"");
+      await ssh.execCommand(`mysql -u asteriskuser -p${process.env.ASTERISK_CDR_DB_PASSWORD} asteriskcdrdb -e "DELETE FROM cdr WHERE dst LIKE '%337110555%' OR dcontext LIKE '%custom-ai%';"`);
       await ssh.execCommand("sed -i '/custom-ai/d; /337110555/d' /var/log/asterisk/cdr-csv/Master.csv");
       await ssh.execCommand("rm -rf /var/spool/asterisk/ai_executive/* /tmp/ai_reply_* /tmp/bekzod_input_* /tmp/call_owner_* /tmp/call_aziz* /tmp/call_bekzod*");
       ssh.dispose();
@@ -1760,7 +1760,7 @@ async function triggerPhoneCall({ phoneNumber, recipientName = 'Rahbar', mode = 
   await ssh.connect({
     host: '89.126.208.59',
     username: 'root',
-    password: String.raw`Je%K8$Q42R7H%IH`,
+    password: process.env.ASTERISK_SSH_PASSWORD,
     readyTimeout: 15000
   });
 

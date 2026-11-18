@@ -3,7 +3,7 @@ const TelegramBot = TelegramBotModule.default || TelegramBotModule;
 const { PrismaClient } = require('@prisma/client');
 const prisma = new PrismaClient();
 
-const JOB_BOT_TOKEN = process.env.JOB_BOT_TOKEN || '8268294102:AAGkJHvv50dwX6oZ2HwA1SFsItlcMbNTf4A';
+const JOB_BOT_TOKEN = process.env.JOB_BOT_TOKEN;
 
 let bot = null;
 const userStates = new Map(); // chatId -> state object
@@ -218,6 +218,10 @@ const CLEANER_QUESTIONS = [
 
 function setupJobBot() {
   if (bot) return bot;
+  if (!JOB_BOT_TOKEN) {
+    console.warn('[JobBot] JOB_BOT_TOKEN sozlanmagan — bot ishga tushmadi.');
+    return null;
+  }
 
   try {
     bot = new TelegramBot(JOB_BOT_TOKEN, { polling: true });

@@ -120,9 +120,10 @@ export default function AdminShiftPage() {
   const terminal = activeShift?.payments?.filter(p => p.method === 'terminal').reduce((sum, p) => sum + p.amount, 0) || 0;
   const qrcode = activeShift?.payments?.filter(p => p.method === 'qrcode').reduce((sum, p) => sum + p.amount, 0) || 0;
   const transfer = activeShift?.payments?.filter(p => p.method === 'transfer' || p.method === 'karta' || p.method === 'card').reduce((sum, p) => sum + p.amount, 0) || 0;
+  const perechisleniya = activeShift?.payments?.filter(p => p.method === 'perechisleniya').reduce((sum, p) => sum + p.amount, 0) || 0;
   const expenses = activeShift?.expenses?.reduce((sum, e) => sum + e.amount, 0) || 0;
   const totalIncome = activeShift?.totalIncome || 0;
-  const cashBalance = totalIncome - terminal - qrcode - transfer - expenses;
+  const cashBalance = totalIncome - terminal - qrcode - transfer - perechisleniya - expenses;
 
   const monthlyIncome = shifts.filter((s) => s.status === 'closed').reduce((sum, s) => sum + s.totalIncome, 0);
   const morningShifts = shifts.filter((s) => s.shiftType === 'morning');
@@ -194,6 +195,10 @@ export default function AdminShiftPage() {
               <p className="text-xs text-slate-600 mb-1">Karta/O'tkazma</p>
               <p className="text-lg font-bold text-purple-500">{transfer.toLocaleString()}</p>
             </div>
+            <div className="bg-slate-50 rounded-xl p-3 text-center">
+              <p className="text-xs text-slate-600 mb-1">Perechisleniya</p>
+              <p className="text-lg font-bold text-indigo-500">{perechisleniya.toLocaleString()}</p>
+            </div>
             <div className="bg-rose-50/50 rounded-xl p-3 text-center border border-rose-200/50">
               <p className="text-xs text-slate-600 mb-1">Xarajatlar</p>
               <p className="text-lg font-bold text-rose-600">-{expenses.toLocaleString()}</p>
@@ -244,12 +249,14 @@ export default function AdminShiftPage() {
                           p.method === 'terminal' ? 'bg-blue-100 text-blue-700' :
                           p.method === 'qrcode' ? 'bg-orange-100 text-orange-700' :
                           (p.method === 'transfer' || p.method === 'karta' || p.method === 'card') ? 'bg-purple-100 text-purple-700' :
+                          p.method === 'perechisleniya' ? 'bg-indigo-100 text-indigo-700' :
                           'bg-slate-200 text-slate-700'
                         }`}>
                           {p.method === 'cash' ? 'Naqd' :
                            p.method === 'terminal' ? 'Terminal' :
                            p.method === 'qrcode' ? 'QrCode' :
                            (p.method === 'transfer' || p.method === 'karta' || p.method === 'card') ? 'Karta / O\'tkazma' :
+                           p.method === 'perechisleniya' ? 'Perechisleniya' :
                            p.method || 'Kiritilmagan'}
                         </span>
                         <span className="text-xs font-bold text-emerald-600">+{p.amount?.toLocaleString()} so'm</span>
@@ -376,6 +383,10 @@ export default function AdminShiftPage() {
                 <div className="flex justify-between text-sm">
                   <span className="text-slate-600">Kartadan kartaga (O'tkazma):</span>
                   <span className="font-medium text-purple-600">-{transfer.toLocaleString()} so'm</span>
+                </div>
+                <div className="flex justify-between text-sm">
+                  <span className="text-slate-600">Perechisleniya:</span>
+                  <span className="font-medium text-indigo-600">-{perechisleniya.toLocaleString()} so'm</span>
                 </div>
                 <div className="flex justify-between text-sm">
                   <span className="text-slate-600">Xarajatlar:</span>

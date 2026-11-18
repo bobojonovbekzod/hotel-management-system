@@ -1,6 +1,6 @@
 import ModalPortal from '../common/ModalPortal';
 import { useState, useEffect } from 'react';
-import { Plus, Trash2, UserPlus, CreditCard, Smartphone, Banknote, Search, Repeat, AlertTriangle , Loader2 } from 'lucide-react';
+import { Plus, Trash2, UserPlus, CreditCard, Smartphone, Banknote, Search, Repeat, AlertTriangle , Loader2, Landmark } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../../lib/api';
 import { formatNumberInput, parseNumberInput } from '../../lib/formatters';
@@ -10,6 +10,7 @@ const paymentMethods = [
   { value: 'terminal', label: 'Terminal', icon: <CreditCard size={16} /> },
   { value: 'qrcode', label: 'QR kod', icon: <Smartphone size={16} /> },
   { value: 'transfer', label: 'Kartadan kartaga', icon: <Repeat size={16} /> },
+  { value: 'perechisleniya', label: "Hisob raqamiga (Perechisleniya)", icon: <Landmark size={16} /> },
 ];
 
 const emptyGuest = { firstName: '', lastName: '', phone: '+998', passportNumber: '', nationality: 'UZ', relation: '' };
@@ -30,7 +31,7 @@ function CheckInModal({ room, shift, onClose, onSuccess }) {
   const [bookingType, setBookingType] = useState('daily');
   const [monthlyFee, setMonthlyFee] = useState('');
   const [customTotalPrice, setCustomTotalPrice] = useState('');
-  const [payments, setPayments] = useState([{ method: 'cash', amount: '' }]);
+  const [payments, setPayments] = useState([{ method: '', amount: '' }]);
   const [notes, setNotes] = useState('');
   const [searchResults, setSearchResults] = useState([]);
   const [showDropdown, setShowDropdown] = useState(false);
@@ -117,7 +118,7 @@ function CheckInModal({ room, shift, onClose, onSuccess }) {
   };
 
   const addPayment = () => {
-    setPayments([...payments, { method: 'terminal', amount: '' }]);
+    setPayments([...payments, { method: '', amount: '' }]);
   };
 
   const updatePayment = (idx, field, value) => {
@@ -141,6 +142,11 @@ function CheckInModal({ room, shift, onClose, onSuccess }) {
 
     if (!primaryGuest.firstName || !primaryGuest.lastName) {
       toast.error('Asosiy mehmon ism va familiyasi kiritilishi shart!');
+      return;
+    }
+
+    if (payments.some(p => parseFloat(parseNumberInput(p.amount)) > 0 && !p.method)) {
+      toast.error("To'lov usulini tanlang");
       return;
     }
 
@@ -407,6 +413,7 @@ function CheckInModal({ room, shift, onClose, onSuccess }) {
             {payments.map((p, idx) => (
               <div key={idx} className="flex gap-2 items-center bg-slate-50 p-2 rounded-lg">
                 <select value={p.method} onChange={(e) => updatePayment(idx, 'method', e.target.value)} className="input-field w-1/3">
+                  <option value="" disabled>To'lov usuli</option>
                   {paymentMethods.map(pm => <option key={pm.value} value={pm.value}>{pm.label}</option>)}
                 </select>
                 <input 

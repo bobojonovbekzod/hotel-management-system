@@ -174,8 +174,67 @@ router.post('/', authenticate, authorize('admin', 'director', 'owner'), async (r
         paymentSource: paymentSource || 'cash', // 'cash', 'bank', 'transfer'
         expenseDate: finalExpenseDate,
       },
+      include: {
+        admin: { select: { id: true, name: true } },
+        category: { select: { id: true, name: true } },
+        branch: { select: { id: true, name: true } },
+      },
     });
 
+    // Filial admini xarajat qilganda faqat shu filial direktorlariga notification yuborish
+    if (req.user.role === 'admin' && targetBranchId && !isComp) {
+      try {
+        const directors = await prisma.user.findMany({
+          where: {
+            companyId: req.user.companyId || 1,
+            branchId: targetBranchId,
+            role: 'director',
+            isActive: true,
+          },
+          select: { id: true },
+        });
+
+        if (directors.length > 0) {
+          const adminName = expense.admin?.name || req.user.name || 'Admin';
+          const categoryName = expense.category?.name || 'Xarajat';
+          const numAmount = Number(expense.amount) || 0;
+          const formattedAmount = Number.isInteger(numAmount)
+            ? numAmount.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ')
+            : numAmount.toLocaleString('ru-RU').replace(/,/g, ' ');
+          const descText = expense.description && expense.description.trim()
+            ? expense.description.trim()
+            : "Izoh ko'rsatilmagan";
+
+          const title = `💸 Admin xarajati: ${categoryName}`;
+          const message = `Admin: ${adminName}\nKategoriya: ${categoryName}\nSumma: ${formattedAmount} so'm\nIzoh: ${descText}`;
+
+          const createdNotifs = await Promise.all(
+            directors.map((dir) =>
+              prisma.notification.create({
+                data: {
+                  userId: dir.id,
+                  title,
+                  message,
+                },
+              })
+            )
+          );
+
+          if (req.io) {
+            for (const notif of createdNotifs) {
+              req.io.emit('new_notification', {
+                ...notif,
+                type: 'admin_expense',
+                branchId: targetBranchId,
+                expenseId: expense.id,
+              });
+            }
+          }
+        }
+      } catch (notifErr) {
+        console.error('Expense director notification error:', notifErr);
+      }
+    }
 
     res.status(201).json({ success: true, data: expense, message: 'Xarajat muvaffaqiyatli qo\'shildi.' });
   } catch (error) {

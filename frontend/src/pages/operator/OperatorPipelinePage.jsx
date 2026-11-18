@@ -21,7 +21,8 @@ import {
   Building2,
   ChevronLeft,
   ChevronRight,
-  Loader2 } from 'lucide-react';
+  Loader2,
+  Megaphone } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../../lib/api';
 import { io } from 'socket.io-client';
@@ -867,6 +868,13 @@ export default function OperatorPipelinePage() {
                               </span>
                             )}
 
+                            {lead.campaignName && (
+                              <span className="px-2 py-0.5 bg-violet-50 text-violet-700 font-semibold text-[10px] rounded-md border border-violet-200 flex items-center gap-1 max-w-full" title={`Kampaniya: ${lead.campaignName}${lead.adName ? `\nReklama: ${lead.adName}` : ''}`}>
+                                <Megaphone className="w-2.5 h-2.5 shrink-0" />
+                                <span className="truncate">{lead.campaignName}</span>
+                              </span>
+                            )}
+
                             {displayRegion && (
                               <span className="px-2 py-0.5 bg-slate-50 text-slate-600 font-semibold text-[10px] rounded-md border border-slate-200 flex items-center gap-1">
                                 <MapPin className="w-2.5 h-2.5 text-slate-400" />
@@ -988,6 +996,16 @@ export default function OperatorPipelinePage() {
                     <span className="text-slate-500">Manba:</span>
                     <span className="font-bold text-slate-800">{activeLeadModal.source || 'Instagram Ads'}</span>
                   </div>
+
+                  {activeLeadModal.campaignName && (
+                    <div className="flex justify-between gap-3 py-2 border-b border-slate-100 font-semibold">
+                      <span className="text-slate-500 shrink-0">Kampaniya:</span>
+                      <span className="font-bold text-violet-700 text-right break-words min-w-0">
+                        {activeLeadModal.campaignName}
+                        {activeLeadModal.adName && <span className="block text-[11px] font-medium text-slate-500">{activeLeadModal.adName}</span>}
+                      </span>
+                    </div>
+                  )}
 
                   <div className="flex items-center justify-between py-2 border-b border-slate-100 font-semibold">
                     <span className="text-slate-500 flex items-center gap-1.5">

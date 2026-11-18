@@ -58,6 +58,7 @@ router.post('/', upload.single('image'), async (req, res) => {
       quantity,
       cost_price,
       selling_price,
+      purchase_price,
       note,
       supplied_by
     } = req.body;
@@ -72,7 +73,14 @@ router.post('/', upload.single('image'), async (req, res) => {
 
     if (isNaN(cost) || cost < 0) {
       await client.query('ROLLBACK');
-      return res.status(400).json({ success: false, message: 'Hisob narxi noto‘g‘ri kiritilgan' });
+      return res.status(400).json({ success: false, message: 'Sotuv narxi noto‘g‘ri kiritilgan' });
+    }
+
+    // Xarid narxi: owner mahsulotni qanchaga oldi (uning xarajati)
+    const purchase = parseFloat(purchase_price);
+    if (isNaN(purchase) || purchase < 0) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ success: false, message: 'Xarid narxini kiriting' });
     }
 
     let targetProductId = product_id ? parseInt(product_id) : null;
@@ -89,8 +97,8 @@ router.post('/', upload.single('image'), async (req, res) => {
 
       const prodInsert = await client.query(`
         INSERT INTO products (
-          name, category_id, image_url, cost_price, selling_price, stock_quantity, unit
-        ) VALUES ($1, $2, $3, $4, $5, $6, 'dona')
+          name, category_id, image_url, cost_price, selling_price, stock_quantity, unit, purchase_price
+        ) VALUES ($1, $2, $3, $4, $5, $6, 'dona', $7)
         RETURNING *
       `, [
         new_product_name.trim(),
@@ -98,7 +106,8 @@ router.post('/', upload.single('image'), async (req, res) => {
         imageUrl,
         cost,
         sellPrice,
-        qty
+        qty,
+        purchase
       ]);
 
       targetProductId = prodInsert.rows[0].id;
@@ -106,7 +115,9 @@ router.post('/', upload.single('image'), async (req, res) => {
     } else if (targetProductId) {
       // Existing product: increase stock and optionally update cost_price / image
       let imageClause = '';
-      const updateParams = [qty, cost, targetProductId];
+      // Sotuv narxi faqat aniq yuborilganda o'zgaradi (avval har kirimda tannarxga tushib qolardi)
+      const newSellPrice = parseFloat(selling_price);
+      const updateParams = [qty, cost, targetProductId, isNaN(newSellPrice) ? null : newSellPrice, purchase];
 
       if (req.file) {
         const imageUrl = '/kitchen/uploads/' + req.file.filename;
@@ -119,7 +130,8 @@ router.post('/', upload.single('image'), async (req, res) => {
         SET 
           stock_quantity = stock_quantity + $1,
           cost_price = $2,
-          selling_price = $2,
+          selling_price = COALESCE($4, selling_price),
+          purchase_price = $5,
           updated_at = NOW()
           ${imageClause}
         WHERE id = $3
@@ -142,8 +154,8 @@ router.post('/', upload.single('image'), async (req, res) => {
     // Record supply log
     const supplyResult = await client.query(`
       INSERT INTO supplies (
-        product_id, product_name, quantity, cost_price, total_cost, note, supplied_by
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7)
+        product_id, product_name, quantity, cost_price, total_cost, note, supplied_by, purchase_price, total_purchase
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
       RETURNING *
     `, [
       targetProductId,
@@ -152,7 +164,9 @@ router.post('/', upload.single('image'), async (req, res) => {
       cost,
       totalCost,
       note || null,
-      supplied_by || 'owner'
+      supplied_by || 'owner',
+      purchase,
+      qty * purchase
     ]);
 
     // Record audit log
@@ -182,6 +196,54 @@ router.post('/', upload.single('image'), async (req, res) => {
     await client.query('ROLLBACK');
     console.error('Error recording supply:', err);
     res.status(500).json({ success: false, message: 'Tovarni qabul qilishda xatolik yuz berdi' });
+  } finally {
+    client.release();
+  }
+});
+
+// DELETE /api/supplies/:id — owner xato kiritilgan kirimni bekor qiladi.
+// Kirim o'chgani uchun sotuvchi qarzi avtomatik kamayadi. ?adjust_stock=false bo'lmasa qoldiq ham shu miqdorga kamayadi
+// (0 dan pastga tushmaydi); owner qoldiqni avval qo'lda tuzatgan bo'lsa adjust_stock=false yuboriladi.
+router.delete('/:id', async (req, res) => {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const supplyRes = await client.query('SELECT * FROM supplies WHERE id = $1 FOR UPDATE', [parseInt(req.params.id)]);
+    const supply = supplyRes.rows[0];
+    if (!supply) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ success: false, message: 'Kirim topilmadi' });
+    }
+    const linkedExpense = await client.query('SELECT id FROM cash_expenses WHERE supply_id = $1', [supply.id]);
+    if (linkedExpense.rows.length) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ success: false, message: 'Bu kirim kassadan qilingan xarajat. Uni Balans → Kassadan xarajatlar bo‘limidan bekor qiling.' });
+    }
+
+    let stock = null;
+    const adjustStock = req.query.adjust_stock !== 'false';
+    if (supply.product_id && adjustStock) {
+      const prodRes = await client.query(`
+        UPDATE products
+        SET stock_quantity = GREATEST(stock_quantity - $1, 0), updated_at = NOW()
+        WHERE id = $2
+        RETURNING stock_quantity
+      `, [supply.quantity, supply.product_id]);
+      stock = prodRes.rows[0]?.stock_quantity ?? null;
+    }
+
+    await client.query('DELETE FROM supplies WHERE id = $1', [supply.id]);
+    await client.query(`
+      INSERT INTO audit_logs (action, details, actor)
+      VALUES ('SUPPLY_CANCELLED', $1, 'owner')
+    `, [JSON.stringify({ supply, adjust_stock: adjustStock, new_stock: stock })]);
+
+    await client.query('COMMIT');
+    res.json({ success: true, message: 'Kirim bekor qilindi', data: { new_stock: stock } });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('Error cancelling supply:', err);
+    res.status(500).json({ success: false, message: 'Kirimni bekor qilishda xatolik' });
   } finally {
     client.release();
   }

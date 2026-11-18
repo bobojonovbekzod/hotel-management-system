@@ -13,6 +13,26 @@ export default class ErrorBoundary extends React.Component {
 
   componentDidCatch(error, errorInfo) {
     console.error("ErrorBoundary caught an error:", error, errorInfo);
+
+    // Sahifa nima uchun yiqilganini serverdagi pm2 logida ko'rish uchun
+    try {
+      const user = JSON.parse(localStorage.getItem('hotel_user') || 'null');
+      fetch('/api/client-errors', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: String(error?.message || error),
+          stack: error?.stack,
+          componentStack: errorInfo?.componentStack,
+          url: window.location.pathname,
+          userId: user?.id,
+          role: user?.role,
+          branchId: user?.branchId,
+        }),
+      }).catch(() => {});
+    } catch {
+      // Hisobot yuborilmasa ham xato ekrani ko'rsatiladi
+    }
   }
 
   handleReload = () => {
@@ -29,7 +49,7 @@ export default class ErrorBoundary extends React.Component {
             </div>
             <h2 className="text-xl font-bold text-slate-900">Xatolik yuz berdi</h2>
             <p className="text-sm text-slate-500">
-              Dasturni qayta ishga tushirish uchun pastdagi tugmani bosing.
+              Dasturni qayta ishga tushirish uchun pastdagi tugmani bosing. Muammo takrorlansa, rahbarga xabar bering. Xato haqida ma'lumot bizga avtomatik yuborildi.
             </p>
             <button
               onClick={this.handleReload}

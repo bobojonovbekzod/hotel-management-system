@@ -25,6 +25,13 @@ const storage = multer.diskStorage({
 });
 const upload = multer({ storage });
 
+// Kim qaysi rolni bera oladi. owner/superadmin API orqali yaratilmaydi (owner superadmin'ning kompaniyalar bo'limida yaratiladi)
+const ASSIGNABLE_ROLES = {
+  owner: ['director', 'supervisor', 'admin', 'operator', 'investor', 'cleaner', 'marketer'],
+  director: ['admin', 'cleaner'],
+};
+const canAssignRole = (actorRole, role) => (ASSIGNABLE_ROLES[actorRole] || []).includes(role);
+
 // GET /api/users - Foydalanuvchilar ro'yxati
 router.get('/', authenticate, authorize('owner', 'director', 'hr', 'admin'), async (req, res) => {
   try {
@@ -58,6 +65,10 @@ router.get('/', authenticate, authorize('owner', 'director', 'hr', 'admin'), asy
 router.post('/', authenticate, authorize('owner', 'director', 'hr'), async (req, res) => {
   try {
     const { name, username, password, role, phone, salary, salaryType, kpiPercentage, investorSharePercentage, investorBranchIds, branchId, birthDate, gender, telegram } = req.body;
+
+    if (!canAssignRole(req.user.role, role)) {
+      return res.status(403).json({ success: false, message: 'Bu lavozimni berishga huquqingiz yo\'q.' });
+    }
 
     const targetBranchId = req.user.role === 'director' ? req.user.branchId : (branchId ? parseInt(branchId) : null);
 
@@ -126,6 +137,15 @@ router.put('/:id', authenticate, authorize('owner', 'director', 'hr'), async (re
 
     if (!existingUser) {
       return res.status(404).json({ success: false, message: 'Foydalanuvchi topilmadi.' });
+    }
+
+    // Director faqat o'zi bera oladigan lavozimdagi xodimlarni tahrirlaydi (o'zining profili bundan mustasno)
+    const isSelf = existingUser.id === req.user.id;
+    if (!isSelf && !['owner', 'superadmin'].includes(req.user.role) && !canAssignRole(req.user.role, existingUser.role)) {
+      return res.status(403).json({ success: false, message: 'Bu xodimni tahrirlashga huquqingiz yo\'q.' });
+    }
+    if (role !== undefined && role !== existingUser.role && !canAssignRole(req.user.role, role)) {
+      return res.status(403).json({ success: false, message: 'Bu lavozimni berishga huquqingiz yo\'q.' });
     }
 
     const dataToUpdate = {

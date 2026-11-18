@@ -111,6 +111,45 @@ async function initDb() {
       );
     `);
 
+    // 8. Xarid narxi: owner mahsulotni qanchaga oldi (uning xarajati). cost_price/selling_price — sotuvchi sotadigan narx
+    await client.query(`ALTER TABLE products ADD COLUMN IF NOT EXISTS purchase_price NUMERIC(12, 2)`);
+    await client.query(`ALTER TABLE supplies ADD COLUMN IF NOT EXISTS purchase_price NUMERIC(12, 2)`);
+    await client.query(`ALTER TABLE supplies ADD COLUMN IF NOT EXISTS total_purchase NUMERIC(14, 2)`);
+    await client.query(`ALTER TABLE order_items ADD COLUMN IF NOT EXISTS purchase_price NUMERIC(12, 2)`);
+
+    // 9. Narxni tushirib sotish: faqat ruxsat berilgan kategoriyada (masalan, vaqti o'tayotgan shirinliklar).
+    // list_price — sotuv paytidagi asl narx (chekda chizib ko'rsatiladi)
+    await client.query(`ALTER TABLE categories ADD COLUMN IF NOT EXISTS allow_price_change BOOLEAN NOT NULL DEFAULT false`);
+    // track_stock = false: qoldiq hisoblanmaydi (masalan, nonushta setlari: sotuvchi nechta sotganini sotuvlardan ko'radi)
+    await client.query(`ALTER TABLE products ADD COLUMN IF NOT EXISTS track_stock BOOLEAN NOT NULL DEFAULT TRUE`);
+    await client.query(`ALTER TABLE order_items ADD COLUMN IF NOT EXISTS list_price NUMERIC(12, 2)`);
+
+    // 10. Kassa: sotuvchi kassadagi naqddan qilgan xarajat. Mahsulot olib kelgan bo'lsa, kirim (supplies) bilan bog'lanadi
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS cash_expenses (
+        id SERIAL PRIMARY KEY,
+        amount NUMERIC(14, 2) NOT NULL,
+        note TEXT,
+        product_id INT REFERENCES products(id) ON DELETE SET NULL,
+        quantity NUMERIC(12, 2),
+        supply_id INT REFERENCES supplies(id) ON DELETE CASCADE,
+        recorded_by VARCHAR(20) NOT NULL,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+      );
+    `);
+
+    // 11. Owner kassani sanashi: hisobdagi va haqiqiy summa farqi kassa hisobiga qo'shiladi
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS cash_counts (
+        id SERIAL PRIMARY KEY,
+        counted NUMERIC(14, 2) NOT NULL,
+        expected NUMERIC(14, 2) NOT NULL,
+        difference NUMERIC(14, 2) NOT NULL,
+        note TEXT,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+      );
+    `);
+
     // Initial Categories Seed
     const catCheck = await client.query('SELECT COUNT(*) FROM categories');
     if (parseInt(catCheck.rows[0].count) === 0) {
@@ -123,6 +162,7 @@ async function initDb() {
         ('Shirinliklar', '🍰', 5),
         ('Boshqa', '📦', 6);
       `);
+      await client.query(`UPDATE categories SET allow_price_change = true WHERE name = 'Shirinliklar'`);
       console.log('Categories seeded.');
     }
 

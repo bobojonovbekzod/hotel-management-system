@@ -130,10 +130,11 @@ router.get('/', authenticate, authorize('owner', 'director'), async (req, res) =
       const terminal = shiftTransactions.filter(t => t.type === 'income' && (t.method === 'terminal' || t.method === 'karta')).reduce((sum, t) => sum + t.amount, 0);
       const qrcode = shiftTransactions.filter(t => t.type === 'income' && t.method === 'qrcode').reduce((sum, t) => sum + t.amount, 0);
       const transfer = shiftTransactions.filter(t => t.type === 'income' && t.method === 'transfer').reduce((sum, t) => sum + t.amount, 0);
+      const perechisleniya = shiftTransactions.filter(t => t.type === 'income' && t.method === 'perechisleniya').reduce((sum, t) => sum + t.amount, 0);
       const expensesTotal = shiftTransactions.filter(t => t.type === 'expense').reduce((sum, t) => sum + t.amount, 0);
       
-      const qoldiq = totalIncome - terminal - qrcode - transfer - expensesTotal;
-      const cashIncome = totalIncome - terminal - qrcode - transfer;
+      const qoldiq = totalIncome - terminal - qrcode - transfer - perechisleniya - expensesTotal;
+      const cashIncome = totalIncome - terminal - qrcode - transfer - perechisleniya;
 
       return {
         shift: {
@@ -150,6 +151,7 @@ router.get('/', authenticate, authorize('owner', 'director'), async (req, res) =
           terminal,
           qrcode,
           transfer,
+          perechisleniya,
           cashIncome,
           expenses: expensesTotal,
           qoldiq
@@ -168,9 +170,10 @@ router.get('/', authenticate, authorize('owner', 'director'), async (req, res) =
       const terminal = otherTransactions.filter(t => t.type === 'income' && (t.method === 'terminal' || t.method === 'karta')).reduce((sum, t) => sum + t.amount, 0);
       const qrcode = otherTransactions.filter(t => t.type === 'income' && t.method === 'qrcode').reduce((sum, t) => sum + t.amount, 0);
       const transfer = otherTransactions.filter(t => t.type === 'income' && t.method === 'transfer').reduce((sum, t) => sum + t.amount, 0);
+      const perechisleniya = otherTransactions.filter(t => t.type === 'income' && t.method === 'perechisleniya').reduce((sum, t) => sum + t.amount, 0);
       const expensesTotal = otherTransactions.filter(t => t.type === 'expense').reduce((sum, t) => sum + t.amount, 0);
-      const cashIncome = totalIncome - terminal - qrcode - transfer;
-      const qoldiq = totalIncome - terminal - qrcode - transfer - expensesTotal;
+      const cashIncome = totalIncome - terminal - qrcode - transfer - perechisleniya;
+      const qoldiq = totalIncome - terminal - qrcode - transfer - perechisleniya - expensesTotal;
 
       groupedData.push({
         shift: {
@@ -184,6 +187,7 @@ router.get('/', authenticate, authorize('owner', 'director'), async (req, res) =
           terminal,
           qrcode,
           transfer,
+          perechisleniya,
           cashIncome,
           expenses: expensesTotal,
           qoldiq

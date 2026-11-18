@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { PrismaClient } = require('@prisma/client');
 const prisma = new PrismaClient();
-const { authenticate } = require('../middleware/auth');
+const { authenticate, authorize } = require('../middleware/auth');
 const { numberToUzbekWords } = require('../utils/numberToUzbekWords');
 
 const BRANCH_LEGAL_ENTITIES = {
@@ -416,9 +416,13 @@ router.post('/', authenticate, async (req, res) => {
 });
 
 // 6. DELETE RECEIPT
-router.delete('/:id', authenticate, async (req, res) => {
+router.delete('/:id', authenticate, authorize('owner', 'director', 'admin', 'superadmin'), async (req, res) => {
   try {
     const id = parseInt(req.params.id);
+    const where = { id, companyId: req.user.companyId };
+    if (req.user.role === 'admin' || req.user.role === 'director') where.branchId = req.user.branchId;
+    const own = await prisma.receipt.findFirst({ where, select: { id: true } });
+    if (!own) return res.status(404).json({ error: 'Kvitansiya topilmadi' });
     await prisma.receipt.delete({ where: { id } });
     res.json({ success: true, message: 'Kvitansiya o‘chirildi' });
   } catch (error) {

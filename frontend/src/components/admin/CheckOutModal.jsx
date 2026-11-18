@@ -4,13 +4,14 @@ import toast from 'react-hot-toast';
 import { format } from 'date-fns';
 import api from '../../lib/api';
 import { formatNumberInput, parseNumberInput } from '../../lib/formatters';
-import { DoorOpen, CheckCircle2, Banknote, CreditCard, Smartphone, ArrowRightLeft } from 'lucide-react';
+import { DoorOpen, CheckCircle2, Banknote, CreditCard, Smartphone, ArrowRightLeft, Landmark } from 'lucide-react';
 
 const paymentMethods = [
   { value: 'cash', label: 'Naqd', icon: <Banknote size={16} /> },
   { value: 'terminal', label: 'Terminal', icon: <CreditCard size={16} /> },
   { value: 'qrcode', label: 'QR', icon: <Smartphone size={16} /> },
   { value: 'transfer', label: 'O\'tkazma', icon: <ArrowRightLeft size={16} /> },
+  { value: 'perechisleniya', label: 'Perechisleniya', icon: <Landmark size={16} /> },
 ];
 
 function CheckOutModal({ booking, onClose, onSuccess }) {

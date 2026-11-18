@@ -869,7 +869,7 @@ body {
 .stat-val { font-size: 22px; font-weight: 900; color: var(--text-main); }
 .stat-sub { font-size: 11px; color: var(--text-gray); }
 
-.debt-val { color: #D97706; }
+.debt-val { color: #059669; }
 .green-val { color: #059669; }
 
 /* Table */
@@ -1067,6 +1067,22 @@ body {
   padding: 4px;
 }
 
+/* Narxi o'zgarmaydigan mahsulot va chegirma izohi */
+.cart-fixed-price {
+  font-size: 13px;
+  color: var(--text-muted);
+  font-weight: 700;
+}
+
+.cart-discount-note {
+  font-size: 12px;
+  color: #B45309;
+  font-weight: 700;
+  margin-top: 4px;
+}
+
+.debt-row.hidden { display: none; }
+
 /* Price Override Row */
 .cart-price-override-row {
   display: flex;
@@ -1151,7 +1167,8 @@ body {
 }
 
 .payment-method-selector {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 10px;
   margin-bottom: 14px;
 }
@@ -1443,3 +1460,135 @@ body {
 }
 
 .hidden { display: none !important; }
+
+/* Owner: tushumlar to'lov turlari bo'yicha */
+.payments-report-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 2px;
+  border-bottom: 1px solid #F3F4F6;
+  font-size: 14px;
+  font-weight: 600;
+}
+.payments-report-row.total {
+  border-bottom: none;
+  font-weight: 900;
+}
+.payments-report-row.muted { color: var(--text-muted); justify-content: center; }
+.payments-report-amount { font-weight: 800; text-align: right; }
+.payments-report-amount small { color: var(--text-muted); font-weight: 600; }
+
+/* Balans: qarz tarkibi va sana oralig'i */
+.debt-breakdown {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed #FDE68A;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.debt-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.debt-row b { color: var(--text-main); font-weight: 800; white-space: nowrap; }
+#tab-balans > * + * { margin-top: 14px; }
+.date-range-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0;
+}
+.date-range-row .form-input { flex: 1; min-width: 0; padding-left: 8px; padding-right: 6px; }
+
+/* Sotuvchi cheklari: kun bo'yicha jami, mahsulot narxi va izoh */
+#seller-orders-date { margin-bottom: 10px; }
+.orders-day-summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  background: #ECFDF5;
+  border-radius: var(--radius-md);
+  font-size: 14px;
+  font-weight: 700;
+  color: #065F46;
+}
+.orders-day-summary:empty { display: none; }
+.order-item-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 2px 0;
+}
+.order-item-line small { color: var(--text-muted); font-weight: 600; }
+.order-item-line b { white-space: nowrap; }
+.order-note-line {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 6px;
+}
+
+/* Kirimdagi rasm preview: asl o'lchamda ekrandan chiqib ketmasin */
+.img-preview {
+  display: block;
+  max-width: 100%;
+  max-height: 220px;
+  object-fit: contain;
+  border-radius: var(--radius-sm);
+  margin: 0 auto;
+}
+.img-preview.hidden { display: none; }
+
+/* iPhone Safari 16px dan kichik shriftli maydonga bosilganda sahifani kattalashtiradi */
+@media (max-width: 768px) {
+  .form-input:not(.big-num-input),
+  .form-input-sm,
+  .pos-search-wrap input,
+  .price-override-input {
+    font-size: 16px;
+  }
+}
+
+/* Kirim: xarid/sotuv summasi va Balans: foyda */
+.calc-strip { flex-direction: column; align-items: stretch; }
+.calc-line { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.calc-line + .calc-line { margin-top: 6px; }
+.calc-line .calc-sum { white-space: nowrap; font-size: 15px; }
+.profit-box { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border-color); }
+.profit-box:empty { display: none; }
+.profit-row .payments-report-amount { color: #059669; }
+.profit-note { font-size: 12px; color: var(--text-muted); margin-top: 4px; }
+
+/* Tarix: kirimni bekor qilish */
+#owner-supplies-list .history-item { gap: 8px; }
+#owner-supplies-list .history-item-left { flex: 1; min-width: 0; }
+#owner-supplies-list .history-item-right { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; white-space: nowrap; }
+.supply-cancel-btn {
+  flex-shrink: 0;
+  background: #FEF2F2;
+  border: 1px solid #FECACA;
+  border-radius: var(--radius-sm);
+  padding: 6px 9px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+/* Kassa: sotuvchi xarajati */
+.form-item.hidden { display: none; }
+.req.hidden { display: none; }
+.field-hint { display: block; font-size: 11px; color: var(--text-muted); margin-top: 4px; }
+.expense-list-title { font-size: 14px; font-weight: 700; margin: 20px 0 10px; color: var(--text-main); }
+.pos-bar-right { gap: 4px; }
+.pos-bar-right .pos-action-btn { padding: 7px 8px; font-size: 11.5px; }
+.pos-shop-title { white-space: nowrap; }
+
+/* Ombordagi tovar qiymati kartasi (Balans) */
+.stat-card.stock-value-card { background: #EFF6FF; border-color: #BFDBFE; margin-top: 12px; }
+.stock-value-card .stat-val { color: #1E40AF; }

@@ -60,6 +60,7 @@ export default function TransactionsPage() {
   const grandTerminal = groupedData.reduce((sum, group) => sum + group.stats.terminal, 0);
   const grandQrcode = groupedData.reduce((sum, group) => sum + group.stats.qrcode, 0);
   const grandTransfer = groupedData.reduce((sum, group) => sum + group.stats.transfer, 0);
+  const grandPerechisleniya = groupedData.reduce((sum, group) => sum + (group.stats.perechisleniya || 0), 0);
   const grandExpenses = groupedData.reduce((sum, group) => sum + group.stats.expenses, 0);
   const grandCashBalance = groupedData.reduce((sum, group) => sum + group.stats.qoldiq, 0);
 
@@ -115,7 +116,7 @@ export default function TransactionsPage() {
         <div className="bg-slate-50 border-b border-slate-200 p-3">
           <h3 className="font-bold text-slate-800 text-center uppercase text-sm tracking-wider">Tanlangan sana bo'yicha umumiy hisobot</h3>
         </div>
-        <div className="grid grid-cols-2 md:grid-cols-6 divide-y md:divide-y-0 md:divide-x divide-slate-100">
+        <div className="grid grid-cols-2 md:grid-cols-7 divide-y md:divide-y-0 md:divide-x divide-slate-100">
           
           <div className="p-4 text-center bg-emerald-500/5 hover:bg-emerald-500/10 transition-colors col-span-2 md:col-span-1">
             <p className="text-[11px] font-bold uppercase text-slate-500 mb-1">Jami Tushum</p>
@@ -133,8 +134,13 @@ export default function TransactionsPage() {
           </div>
 
           <div className="p-4 text-center hover:bg-slate-50 transition-colors">
-            <p className="text-[11px] font-bold uppercase text-slate-500 mb-1">Ko'chirma</p>
+            <p className="text-[11px] font-bold uppercase text-slate-500 mb-1">Kartadan kartaga</p>
             <p className="text-lg font-bold text-slate-700">{grandTransfer.toLocaleString()}</p>
+          </div>
+
+          <div className="p-4 text-center hover:bg-slate-50 transition-colors">
+            <p className="text-[11px] font-bold uppercase text-slate-500 mb-1">Perechisleniya</p>
+            <p className="text-lg font-bold text-slate-700">{grandPerechisleniya.toLocaleString()}</p>
           </div>
 
           <div className="p-4 text-center hover:bg-slate-50 transition-colors">
@@ -244,13 +250,15 @@ export default function TransactionsPage() {
                               ${t.method === 'terminal' || t.method === 'karta' ? 'bg-blue-100 text-blue-700' : ''}
                               ${t.method === 'qrcode' ? 'bg-purple-100 text-purple-700' : ''}
                               ${t.method === 'transfer' ? 'bg-orange-100 text-orange-700' : ''}
+                              ${t.method === 'perechisleniya' ? 'bg-indigo-100 text-indigo-700' : ''}
                               ${t.method === '-' && t.type !== 'expense' ? 'bg-slate-100 text-slate-600' : ''}
                             `}>
                               {t.type === 'expense' ? 'Naqd' :
                                 t.method === 'cash' ? 'Naqd' :
                                 t.method === 'terminal' || t.method === 'karta' ? 'Terminal' :
                                 t.method === 'qrcode' ? 'QR Kod' :
-                                t.method === 'transfer' ? "Ko'chirma" :
+                                t.method === 'transfer' ? "Kartadan kartaga" :
+                                t.method === 'perechisleniya' ? 'Perechisleniya' :
                                 t.method}
                             </span>
                           </td>

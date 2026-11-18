@@ -11,6 +11,7 @@ const paymentMethods = [
   { value: 'terminal', label: 'Terminal' },
   { value: 'qrcode', label: 'QR' },
   { value: 'transfer', label: "Kartadan kartaga" },
+  { value: 'perechisleniya', label: 'Perechisleniya' },
 ];
 
 function ManageBookingModal({ bookingId, onClose, onSuccess }) {
@@ -116,7 +117,7 @@ function ManageBookingModal({ bookingId, onClose, onSuccess }) {
       setPaymentAmount('');
       onSuccess();
     } catch (err) {
-      toast.error('To\'lov qabul qilishda xato');
+      toast.error(err.response?.data?.message || 'To\'lov qabul qilishda xato');
     } finally {
       setSubmittingPayment(false);
     }
@@ -326,7 +327,7 @@ function ManageBookingModal({ bookingId, onClose, onSuccess }) {
               <div className="mt-6">
                 <h4 className="text-sm font-semibold text-slate-800 mb-2">Qilingan to'lovlar tarixi:</h4>
                 <div className="space-y-2 max-h-40 overflow-y-auto pr-2">
-                  {booking.payments.map(p => {
+                  {[...(booking.payments || [])].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)).map(p => {
                     const isPenalty = p.type === 'penalty';
                     return (
                       <div key={p.id} className="flex flex-col bg-slate-50 px-3 py-2 rounded-lg border border-slate-300 text-sm">

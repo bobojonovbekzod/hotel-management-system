@@ -187,6 +187,9 @@ router.put('/:id/close', authenticate, authorize('admin', 'director'), async (re
     if (!shift || shift.status === 'closed') {
       return res.status(400).json({ success: false, message: 'Smena yopilgan yoki topilmadi.' });
     }
+    if (shift.companyId !== req.user.companyId || (req.user.branchId && shift.branchId !== req.user.branchId)) {
+      return res.status(404).json({ success: false, message: 'Smena topilmadi.' });
+    }
 
     // O'zboshimchalik (Anti-fraud): Tekshiramiz, vaqti o'tib ketgan (overstay) kunlik xonalar bormi? (Oylik ijarachilar bundan mustasno)
     const now = new Date();

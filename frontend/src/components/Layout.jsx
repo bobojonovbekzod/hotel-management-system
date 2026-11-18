@@ -43,7 +43,8 @@ import {
   History,
   FileText,
   Bot,
-  Star
+  Star,
+  Megaphone
 } from 'lucide-react';
 import NotificationBell from './common/NotificationBell';
 import PendingTasksBanner from './common/PendingTasksBanner';
@@ -53,6 +54,10 @@ import AIFloatingWidget from './common/AIFloatingWidget';
 
 const superadminNav = [
   { path: '/superadmin/companies', icon: ShieldCheck, label: 'Kompaniyalar' },
+];
+
+const marketerNav = [
+  { path: '/marketing/dashboard', icon: Megaphone, label: 'Marketing' },
 ];
 
 const investorNav = [
@@ -161,6 +166,7 @@ const ownerNavGroups = [
       { path: '/owner/transactions', icon: Wallet, label: 'Kassa (Kirim-chiqim)' },
       { path: '/owner/expenses', icon: Wallet, label: 'Xarajatlar' },
       { path: '/owner/payroll', icon: Banknote, label: 'Oylik maosh' },
+      { path: '/owner/finance', icon: LineChart, label: 'P&L, Cash Flow va Balans' },
     ],
   },
   {
@@ -189,6 +195,15 @@ const ownerNavGroups = [
       { path: '/owner/cleaning-tasks', icon: Sparkles, label: 'Tozalash tarixi' },
       { path: '/owner/shift-issues', icon: ShieldAlert, label: 'Smena muammolari' },
       { path: '/owner/guest-feedbacks', icon: Star, label: 'Mehmonlar baholari' },
+    ],
+  },
+  {
+    type: 'group',
+    label: "Marketing",
+    icon: Megaphone,
+    key: 'marketing',
+    items: [
+      { path: '/marketing/dashboard', icon: Megaphone, label: 'Instagram va AI' },
     ],
   },
   {
@@ -321,6 +336,7 @@ export default function Layout({ children }) {
     user?.role === 'hr' ? hrNav :
     user?.role === 'operator' ? operatorNav :
     user?.role === 'investor' ? investorNav :
+    user?.role === 'marketer' ? marketerNav :
     user?.role === 'owner' ? null : [];
   };
 
@@ -338,6 +354,7 @@ export default function Layout({ children }) {
       director: { label: 'Direktor', color: 'text-purple-400 bg-purple-400/10 border-purple-400/20' },
       supervisor: { label: 'Nazoratchi', color: 'text-indigo-400 bg-indigo-400/10 border-indigo-400/20' },
       admin: { label: 'Admin', color: 'text-primary-400 bg-primary-400/10 border-primary-400/20' },
+      marketer: { label: 'Marketolog', color: 'text-pink-400 bg-pink-400/10 border-pink-400/20' },
       investor: { label: 'Investor', color: 'text-emerald-400 bg-emerald-400/10 border-emerald-400/20' },
       hr: { label: 'HR', color: 'text-pink-400 bg-pink-400/10 border-pink-400/20' },
       cleaner: { label: 'Tozalik', color: 'text-slate-400 bg-slate-400/10 border-slate-400/20' },

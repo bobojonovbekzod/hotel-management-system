@@ -46,7 +46,7 @@ router.get('/', async (req, res) => {
   try {
     const { category_id, search } = req.query;
     let sql = `
-      SELECT p.*, c.name as category_name, c.icon as category_icon
+      SELECT p.*, c.name as category_name, c.icon as category_icon, COALESCE(c.allow_price_change, false) AS allow_price_change
       FROM products p
       LEFT JOIN categories c ON p.category_id = c.id
       WHERE p.is_active = TRUE
@@ -114,7 +114,7 @@ router.post('/', upload.single('image'), async (req, res) => {
 router.put('/:id', upload.single('image'), async (req, res) => {
   try {
     const { id } = req.params;
-    const { name, category_id, description, cost_price, selling_price, stock_quantity, unit, is_active } = req.body;
+    const { name, category_id, description, cost_price, selling_price, stock_quantity, unit, is_active, purchase_price } = req.body;
 
     let updateImageClause = '';
     const params = [
@@ -126,7 +126,8 @@ router.put('/:id', upload.single('image'), async (req, res) => {
       stock_quantity !== undefined ? parseFloat(stock_quantity) : null,
       unit || 'dona',
       is_active !== undefined ? (is_active === 'true' || is_active === true) : true,
-      id
+      id,
+      purchase_price !== undefined && purchase_price !== '' ? parseFloat(purchase_price) : null
     ];
 
     if (req.file) {
@@ -146,6 +147,7 @@ router.put('/:id', upload.single('image'), async (req, res) => {
         stock_quantity = COALESCE($6, stock_quantity),
         unit = COALESCE($7, unit),
         is_active = COALESCE($8, is_active),
+        purchase_price = COALESCE($10, purchase_price),
         updated_at = NOW()
         ${updateImageClause}
       WHERE id = $9

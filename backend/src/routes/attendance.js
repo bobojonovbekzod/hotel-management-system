@@ -1,14 +1,24 @@
 const express = require('express');
 const { PrismaClient } = require('@prisma/client');
-const multer = require('multer');
-const { authenticate, authorize } = require('../middleware/auth');
+const { authenticate, authorize, disabledBotEndpoint } = require('../middleware/auth');
 const fs = require('fs');
 const path = require('path');
 const { sendBotMessage } = require('../bot/telegramBot');
 
 const router = express.Router();
 const prisma = new PrismaClient();
-const upload = multer();
+
+// Tungi smena (19:00 → ertasi 08:00) yarim tundan o'tadi. Shuning uchun ochiq yozuv sana bo'yicha emas,
+// so'nggi OPEN_SHIFT_HOURS soat ichidagi check-out qilinmagan check-in bo'yicha qidiriladi.
+const OPEN_SHIFT_HOURS = 16;
+const findOpenAttendance = (userId, now) => prisma.attendance.findFirst({
+  where: {
+    userId,
+    checkIn: { gte: new Date(now.getTime() - OPEN_SHIFT_HOURS * 60 * 60 * 1000) },
+    checkOut: null
+  },
+  orderBy: { checkIn: 'desc' }
+});
 
 // GET /api/attendance/my-status - User's current attendance status
 router.get('/my-status', authenticate, async (req, res) => {
@@ -16,7 +26,8 @@ router.get('/my-status', authenticate, async (req, res) => {
     const now = new Date();
     const today = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate(), 12, 0, 0, 0));
 
-    const record = await prisma.attendance.findFirst({
+    const openRecord = await findOpenAttendance(req.user.id, now);
+    const record = openRecord || await prisma.attendance.findFirst({
       where: { userId: req.user.id, workDate: today }
     });
 
@@ -73,114 +84,6 @@ router.get('/', authenticate, authorize('owner', 'director', 'supervisor'), asyn
   }
 });
 
-// POST /api/attendance/webhook - Face ID dan keladigan xabarni qabul qilish
-router.post('/webhook', upload.any(), async (req, res) => {
-  try {
-    console.log("🔔 [WEBHOOK] Request received from Hikvision!");
-    console.log("Body:", JSON.stringify(req.body, null, 2));
-
-    // Hikvision body yoki fayl ichida (masalan, event_log) ma'lumot jo'natadi.
-    let eventBody = req.body;
-    let employeeNo = null;
-
-    // Agar ma'lumot JSON qilib fayl sifatida kelgan bo'lsa (Multipart form data)
-    if (req.files && req.files.length > 0) {
-      const eventFile = req.files.find(f => f.fieldname === 'event_log' || f.originalname?.includes('event'));
-      if (eventFile) {
-        try {
-          const fileStr = eventFile.buffer.toString('utf8');
-          eventBody = JSON.parse(fileStr);
-          console.log("PARSED JSON FROM FILE:", JSON.stringify(eventBody, null, 2));
-        } catch (e) {
-          console.log("Fayldan JSON o'qib bo'lmadi:", e.message);
-        }
-      }
-    } else if (typeof eventBody.AccessControllerEvent === 'string') {
-      try {
-        eventBody.AccessControllerEvent = JSON.parse(eventBody.AccessControllerEvent);
-      } catch (e) {
-        console.log("JSON parse error:", e.message);
-      }
-    }
-
-    // JSON format bo'lsa:
-    if (eventBody?.AccessControllerEvent?.AccessControllerEvent?.employeeNoString) {
-      employeeNo = eventBody.AccessControllerEvent.AccessControllerEvent.employeeNoString;
-    } else if (eventBody?.AccessControllerEvent?.employeeNoString) {
-      employeeNo = eventBody.AccessControllerEvent.employeeNoString;
-    } else if (eventBody?.employeeNo) {
-      employeeNo = eventBody.employeeNo;
-    }
-
-    if (!employeeNo) {
-      console.log('Employee number not found in event, ignoring.');
-      return res.status(200).send('OK'); // 400 o'rniga 200 qaytaramiz, qurilma qayta-qayta yubormasligi uchun
-    }
-
-    const userId = parseInt(employeeNo);
-
-    // Xodimni topamiz
-    const user = await prisma.user.findUnique({
-      where: { id: userId }
-    });
-
-    if (!user) {
-      console.log('User not found in DB, ignoring.');
-      return res.status(200).send('OK'); // 404 o'rniga 200
-    }
-
-    // Bugungi sanani topish
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-
-    // Davomat bazasida bugun uchun yozuv bormi tekshiramiz
-    let record = await prisma.attendance.findFirst({
-      where: {
-        userId,
-        workDate: today
-      }
-    });
-
-    const now = new Date();
-
-    // Davomat qaysi filialga tegishli ekanligini aniqlaymiz
-    let attendanceBranchId = user.branchId;
-    if (eventBody.ipAddress) {
-      const device = await prisma.device.findFirst({ where: { ipAddress: eventBody.ipAddress, companyId: user.companyId } });
-      if (device) attendanceBranchId = device.branchId;
-    }
-    if (!attendanceBranchId) {
-      const firstBranch = await prisma.branch.findFirst({ where: { companyId: user.companyId } });
-      attendanceBranchId = firstBranch ? firstBranch.id : 1;
-    }
-
-    if (!record) {
-      // Birinchi marta kirdi (Check-In)
-      await prisma.attendance.create({
-        data: {
-          companyId: user.companyId,
-          userId,
-          branchId: attendanceBranchId,
-          checkIn: now,
-          workDate: today
-        }
-      });
-      console.log(`✅ Davomat (Check-In) yozildi: ${user.name}`);
-    } else {
-      // Ikkinchi (yoki undan ko'p) marta kirdi, bu (Check-Out) vaqtini yangilaydi
-      await prisma.attendance.update({
-        where: { id: record.id },
-        data: { checkOut: now }
-      });
-      console.log(`✅ Davomat (Check-Out) yangilandi: ${user.name}`);
-    }
-
-    res.status(200).send('OK');
-  } catch (error) {
-    console.error('Webhook error:', error);
-    res.status(500).send('Error');
-  }
-});
 // GET /api/attendance/cleaners-faces - Barcha farroshlarning yuz rasmlarini olish
 router.get('/cleaners-faces', authenticate, authorize('admin', 'director', 'supervisor', 'owner'), async (req, res) => {
   try {
@@ -251,7 +154,7 @@ router.post('/webcam-checkin', authenticate, authorize('admin', 'director', 'sup
 });
 
 // POST /api/attendance/bot-photo - Telegram Mini App dan keladigan jonli rasmlar
-router.post('/bot-photo', express.json({ limit: '10mb' }), async (req, res) => {
+router.post('/bot-photo', disabledBotEndpoint, express.json({ limit: '10mb' }), async (req, res) => {
   try {
     const { userId, action, photo } = req.body; // action = 'checkin' yoki 'checkout', photo = base64 string
     
@@ -359,6 +262,16 @@ router.post('/web-photo', authenticate, express.json({ limit: '10mb' }), async (
     const targetUser = await prisma.user.findUnique({ where: { id: parseInt(userId) } });
     if (!targetUser) return res.status(404).json({ success: false, message: 'Xodim topilmadi' });
 
+    const now = new Date();
+    // UTC noon date to prevent timezone shift issues across matrix queries
+    const today = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate(), 12, 0, 0, 0));
+
+    const openRecord = await findOpenAttendance(targetUser.id, now);
+    if (action === 'checkin' && openRecord) {
+      const since = openRecord.checkIn.toLocaleTimeString('uz-UZ', { hour: '2-digit', minute: '2-digit' });
+      return res.status(400).json({ success: false, message: `Siz ${since} da ishga kelgansiz. Avval "Ishdan ketdim" qiling.` });
+    }
+
     // Rasmni saqlash
     const base64Data = photo.replace(/^data:image\/\w+;base64,/, '');
     const buffer = Buffer.from(base64Data, 'base64');
@@ -372,11 +285,8 @@ router.post('/web-photo', authenticate, express.json({ limit: '10mb' }), async (
     fs.writeFileSync(filePath, buffer);
     const photoUrl = `/uploads/attendance/${fileName}`;
 
-    const now = new Date();
-    // UTC noon date to prevent timezone shift issues across matrix queries
-    const today = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate(), 12, 0, 0, 0));
-
-    let record = await prisma.attendance.findFirst({
+    // Check-out tungi smenada kechagi (ochiq) yozuvni yopadi, aks holda bugungi yozuvni
+    const record = openRecord || await prisma.attendance.findFirst({
       where: { userId: targetUser.id, workDate: today }
     });
 
@@ -395,8 +305,8 @@ router.post('/web-photo', authenticate, express.json({ limit: '10mb' }), async (
       } else {
         await prisma.attendance.update({
           where: { id: record.id },
-          data: { 
-            checkIn: now, 
+          data: {
+            checkIn: now,
             checkInPhoto: photoUrl,
             checkOut: null,
             checkOutPhoto: null

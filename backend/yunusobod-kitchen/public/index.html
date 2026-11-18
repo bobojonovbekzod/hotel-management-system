@@ -8,15 +8,33 @@
   <meta name="theme-color" content="#ffffff">
   <meta name="color-scheme" content="light">
   
-  <!-- Telegram WebApp SDK -->
-  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <!-- Telefon ekraniga ilova sifatida o'rnatish (PWA) -->
+  <link rel="manifest" href="/kitchen/manifest.webmanifest">
+  <link rel="icon" type="image/png" href="/kitchen/icons/favicon-48.png">
+  <link rel="apple-touch-icon" href="/kitchen/icons/apple-touch-icon-180.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Oshxona">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+
+  <!-- Telegram WebApp SDK faqat Telegram ichida yuklanadi: web'da telegram.org sekin bo'lsa sahifani to'sib qo'ymasin -->
+  <script>
+    (function () {
+      var inTelegram = /tgWebApp/.test(location.hash + location.search) || !!window.TelegramWebviewProxy;
+      try {
+        if (inTelegram) sessionStorage.setItem('oshxona_in_tg', '1');
+        else inTelegram = sessionStorage.getItem('oshxona_in_tg') === '1';
+      } catch (e) {}
+      if (inTelegram) document.write('<script src="https://telegram.org/js/telegram-web-app.js"><\/script>');
+    })();
+  </script>
 
   <!-- Google Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=20">
 </head>
 <body>
   <div id="app">
@@ -72,10 +90,13 @@
         <div class="pos-bar-left">
           <div class="pos-shop-title">☕ Oshxona Kassasi</div>
           <div class="pos-today-sum">
-            Bugungi tushum: <strong id="seller-today-sales">0 so'm</strong>
+            Bugun: <strong id="seller-today-sales">0 so'm</strong><br>Kassada: <strong id="seller-cash-register">0 so'm</strong>
           </div>
         </div>
         <div class="pos-bar-right">
+          <button class="pos-action-btn payout" onclick="app.openExpenseModal()" title="Kassadan xarajat">
+            Xarajat
+          </button>
           <button class="pos-action-btn orders" onclick="app.openOrdersModal()" title="Cheklar">
             Cheklar
           </button>
@@ -212,16 +233,23 @@
                   <input type="number" id="supply-qty" class="form-input" placeholder="12" step="any" required oninput="app.calcSupplyTotal()">
                 </div>
                 <div class="form-item col">
-                  <label>Mahsulot narxi (so'm) <span class="req">*</span></label>
-                  <input type="number" id="supply-cost" class="form-input" placeholder="10000" step="any" required oninput="app.calcSupplyTotal()">
-                  <small class="hint-txt">1 donasining narxi</small>
+                  <label>Xarid narxi (so'm) <span class="req">*</span></label>
+                  <input type="number" id="supply-purchase" class="form-input" placeholder="3000" step="any" required oninput="app.calcSupplyTotal()">
+                  <small class="hint-txt">Owner 1 donasini qanchaga oldi</small>
                 </div>
+              </div>
+
+              <div class="form-item">
+                <label>Sotuv narxi (so'm) <span class="req">*</span></label>
+                <input type="number" id="supply-cost" class="form-input" placeholder="5000" step="any" required oninput="app.calcSupplyTotal()">
+                <small class="hint-txt">Sotuvchi 1 donasini shu narxda sotadi</small>
               </div>
 
               <!-- Calculated Total Box -->
               <div class="calc-strip">
-                <span class="calc-txt">Jami hisob summasi (Sotuvchiga yoziladi):</span>
-                <span class="calc-sum" id="supply-total-sum">0 so'm</span>
+                <div class="calc-line"><span class="calc-txt">Xarid summasi (owner xarajati):</span><span class="calc-sum" id="supply-purchase-sum">0 so'm</span></div>
+                <div class="calc-line"><span class="calc-txt">Sotuvchiga yoziladi (sotuv narxida):</span><span class="calc-sum" id="supply-total-sum">0 so'm</span></div>
+                <div class="calc-line"><span class="calc-txt">Kutilayotgan foyda:</span><span class="calc-sum" id="supply-profit-sum">0 so'm</span></div>
               </div>
 
               <div class="form-item">
@@ -238,70 +266,90 @@
 
         <!-- TAB 2: BALANS -->
         <div id="tab-balans" class="owner-tab-pane hidden">
-          <div class="stat-cards-grid">
-            <div class="stat-card debt-card">
-              <div class="stat-lbl">⚠️ Sotuvchining qarzi (qoldiq)</div>
-              <div class="stat-val debt-val" id="owner-seller-debt">0 so'm</div>
-              <div class="stat-sub">Sotuvchi egasiga to'lashi lozim bo'lgan summa</div>
-            </div>
-
-            <div class="stat-card">
-              <div class="stat-lbl">📦 Jami topshirilgan tovar</div>
-              <div class="stat-val" id="owner-total-supplied">0 so'm</div>
-              <div class="stat-sub">Kirim tovarlar hisob qiymati</div>
-            </div>
-
-            <div class="stat-card">
-              <div class="stat-lbl">💵 Qabul qilingan pul</div>
-              <div class="stat-val green-val" id="owner-total-payouts">0 so'm</div>
-              <div class="stat-sub">Sotuvchi topshirgan jami naqd pul</div>
-            </div>
-
-            <div class="stat-card">
-              <div class="stat-lbl">🛒 Jami kassa savdosi</div>
-              <div class="stat-val" id="owner-total-sales">0 so'm</div>
-              <div class="stat-sub" id="owner-total-orders-cnt">0 ta chek bo'yicha</div>
+          <!-- 1. Kassadagi naqd va uning tarkibi -->
+          <div class="stat-card debt-card">
+            <div class="stat-lbl">💵 Kassada bo'lishi kerak</div>
+            <div class="stat-val debt-val" id="owner-cash-register">0 so'm</div>
+            <div class="debt-breakdown">
+              <div class="debt-row"><span>💵 Naqd savdo</span><b id="owner-cash-sales">0 so'm</b></div>
+              <div class="debt-row"><span>− 💸 Sotuvchi xarajatlari</span><b id="owner-total-expenses">0 so'm</b></div>
+              <div class="debt-row"><span>− 👑 Siz olib ketgansiz</span><b id="owner-total-payouts">0 so'm</b></div>
             </div>
           </div>
 
-          <!-- Direct Payment Record -->
+          <!-- 1b. Omborda qolgan tovar qiymati (sotuv narxida) -->
+          <div class="stat-card stock-value-card">
+            <div class="stat-lbl">📦 Ombordagi tovar (sotuv narxida)</div>
+            <div class="stat-val" id="owner-stock-value">0 so'm</div>
+            <div class="stat-sub" id="owner-stock-value-sub"></div>
+          </div>
+
+          <!-- 2. Tushumlar to'lov turlari bo'yicha -->
           <div class="white-card">
             <div class="card-head-flex">
               <div>
-                <h2>💵 Sotuvchidan pul qabul qilish</h2>
-                <p class="pane-subtitle">Sotuvchi topshirgan naqd yoki karta pulini kiritib qarzni kamaytirish</p>
+                <h2>📊 Tushum va foyda</h2>
+                <p class="pane-subtitle">Kassa savdosi to'lov turlari bo'yicha</p>
+              </div>
+            </div>
+            <div class="date-range-row">
+              <input type="date" id="owner-payments-from" class="form-input" onchange="app.loadOwnerPaymentsReport()">
+              <span>—</span>
+              <input type="date" id="owner-payments-to" class="form-input" onchange="app.loadOwnerPaymentsReport()">
+            </div>
+            <div class="payments-report" id="owner-payments-report">
+              <div class="payments-report-row muted">Yuklanmoqda...</div>
+            </div>
+            <div class="profit-box" id="owner-profit-report"></div>
+          </div>
+
+          <!-- 3. Sotuvchidan naqd pul qabul qilish -->
+          <div class="white-card">
+            <div class="card-head-flex">
+              <div>
+                <h2>💵 Kassadan pul oldim</h2>
+                <p class="pane-subtitle">Kassadan olib ketgan naqd pulni yozing. Terminal, QR va kartadan kartaga tushgan pul kassaga kirmaydi.</p>
               </div>
             </div>
 
             <form id="owner-payout-form" onsubmit="app.handleOwnerPayoutSubmit(event)" style="margin-top: 14px;">
-              <div class="form-row-2">
-                <div class="form-item col">
-                  <label>Qabul qilingan summa (so'm) <span class="req">*</span></label>
-                  <input type="number" id="owner-payout-amount" class="form-input big-num-input" placeholder="Masalan: 300000" required>
-                </div>
-                <div class="form-item col">
-                  <label>To'lov shakli</label>
-                  <select id="owner-payout-type" class="form-input">
-                    <option value="cash">💵 Naqd pul</option>
-                    <option value="card">💳 Karta / Click</option>
-                  </select>
-                </div>
+              <div class="form-item">
+                <label>Olingan summa (so'm) <span class="req">*</span></label>
+                <input type="number" id="owner-payout-amount" class="form-input big-num-input" placeholder="Masalan: 300000" required>
               </div>
               <div class="form-item">
                 <label>Izoh (ixtiyoriy)</label>
                 <input type="text" id="owner-payout-note" class="form-input" placeholder="Masalan: Bugungi tushumdan oldim">
               </div>
               <button type="submit" class="submit-action-btn" id="btn-submit-owner-payout">
-                ✅ Pulni qabul qildim (qarzni kamaytirish)
+                ✅ Kassadan oldim
               </button>
             </form>
 
+
             <div style="margin-top: 24px; padding-top: 16px; border-top: 1px dashed var(--border-color);">
-              <h4 style="font-size: 14px; font-weight: 700; color: var(--text-main); margin-bottom: 10px;">📋 Qabul qilingan pullar tarixi</h4>
+              <h4 style="font-size: 14px; font-weight: 700; color: var(--text-main); margin-bottom: 10px;">📋 Kassadan olingan pullar</h4>
               <div class="payouts-history-list" id="owner-payouts-list">
                 <!-- Rendered dynamically -->
               </div>
             </div>
+          </div>
+
+          <!-- 4. Sotuvchining kassadan xarajatlari -->
+          <div class="white-card">
+            <div class="card-head-flex">
+              <div>
+                <h2>💸 Kassadan xarajatlar</h2>
+                <p class="pane-subtitle">Sotuvchi kassadagi puldan nimaga sarflagani. Xato bo'lsa 🗑 bilan bekor qiling.</p>
+              </div>
+            </div>
+            <div class="date-range-row">
+              <input type="date" id="owner-expenses-from" class="form-input" onchange="app.loadOwnerExpenses()">
+              <span>—</span>
+              <input type="date" id="owner-expenses-to" class="form-input" onchange="app.loadOwnerExpenses()">
+            </div>
+            <div class="orders-day-summary" id="owner-expenses-summary"></div>
+            <div class="payouts-history-list" id="owner-expenses-list"></div>
           </div>
         </div>
 
@@ -373,11 +421,19 @@
             <div class="payment-method-selector">
               <label class="pay-option">
                 <input type="radio" name="payMethod" value="cash" checked onchange="app.setPaymentMethod('cash')">
-                <span class="pay-pill">💵 Naqd pul</span>
+                <span class="pay-pill">💵 Naqd</span>
               </label>
               <label class="pay-option">
-                <input type="radio" name="payMethod" value="card" onchange="app.setPaymentMethod('card')">
-                <span class="pay-pill">💳 Karta / Click</span>
+                <input type="radio" name="payMethod" value="terminal" onchange="app.setPaymentMethod('terminal')">
+                <span class="pay-pill">🏧 Terminal</span>
+              </label>
+              <label class="pay-option">
+                <input type="radio" name="payMethod" value="qrcode" onchange="app.setPaymentMethod('qrcode')">
+                <span class="pay-pill">📱 QR kod</span>
+              </label>
+              <label class="pay-option">
+                <input type="radio" name="payMethod" value="card_transfer" onchange="app.setPaymentMethod('card_transfer')">
+                <span class="pay-pill">💳 Kartadan kartaga</span>
               </label>
             </div>
 
@@ -407,13 +463,54 @@
       <div class="modal-backdrop" onclick="app.closeOrdersModal()"></div>
       <div class="modal-content full-modal">
         <div class="modal-header">
-          <h3>🧾 Bugungi Savdo Cheklari</h3>
+          <h3>🧾 Savdo cheklari</h3>
           <button class="modal-close" onclick="app.closeOrdersModal()">✕</button>
         </div>
         <div class="modal-body">
+          <input type="date" id="seller-orders-date" class="form-input" onchange="app.loadSellerOrders()">
+          <div class="orders-day-summary" id="seller-orders-summary"></div>
           <div class="orders-list" id="seller-orders-list">
             <!-- Rendered dynamically -->
           </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- MODAL: KASSADAN XARAJAT (Sotuvchi)          -->
+    <!-- ========================================== -->
+    <div id="modal-expense" class="modal hidden">
+      <div class="modal-backdrop" onclick="app.closeExpenseModal()"></div>
+      <div class="modal-content full-modal">
+        <div class="modal-header">
+          <h3>💸 Kassadan xarajat</h3>
+          <button class="modal-close" onclick="app.closeExpenseModal()">✕</button>
+        </div>
+        <div class="modal-body">
+          <form id="expense-form" onsubmit="app.submitExpense(event)">
+            <div class="form-item">
+              <label>Kassadan olingan summa (so'm) <span class="req">*</span></label>
+              <input type="number" inputmode="numeric" id="expense-amount" class="form-input big-num-input" placeholder="Masalan: 50000" min="1" required>
+            </div>
+            <div class="form-item">
+              <label>Mahsulot olib keldingizmi?</label>
+              <select id="expense-product" class="form-input" onchange="app.onExpenseProductChange()">
+                <option value="">— Yo'q, boshqa xarajat —</option>
+              </select>
+            </div>
+            <div class="form-item hidden" id="expense-qty-group">
+              <label>Nechta olib keldingiz? <span class="req">*</span></label>
+              <input type="number" inputmode="decimal" id="expense-qty" class="form-input" placeholder="Masalan: 10" min="0.01" step="any">
+              <small class="field-hint">Mahsulot qoldiqqa qo'shiladi</small>
+            </div>
+            <div class="form-item">
+              <label>Izoh <span class="req" id="expense-note-req">*</span></label>
+              <input type="text" id="expense-note" class="form-input" placeholder="Masalan: paket, salfetka">
+            </div>
+            <button type="submit" class="submit-action-btn" id="btn-submit-expense">✅ Xarajatni yozish</button>
+          </form>
+          <h4 class="expense-list-title">Bugungi xarajatlar <span id="expense-today-total"></span></h4>
+          <div class="payouts-history-list" id="expense-today-list"></div>
         </div>
       </div>
     </div>
@@ -442,8 +539,12 @@
                 <input type="number" id="edit-prod-stock" class="form-input" step="any" required>
               </div>
               <div class="form-item col">
-                <label>Mahsulot narxi (so'm)</label>
+                <label>Sotuv narxi (so'm)</label>
                 <input type="number" id="edit-prod-cost" class="form-input" step="any" required>
+              </div>
+              <div class="form-item col">
+                <label>Xarid narxi (so'm)</label>
+                <input type="number" id="edit-prod-purchase" class="form-input" step="any" placeholder="—">
               </div>
             </div>
             <div class="modal-footer-btns">
@@ -457,6 +558,6 @@
 
   </div>
 
-  <script src="app.js"></script>
+  <script src="app.js?v=20"></script>
 </body>
 </html>

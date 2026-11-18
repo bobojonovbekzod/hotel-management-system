@@ -1,10 +1,11 @@
 const express = require('express');
 const router = express.Router();
 const aiService = require('../services/aiService');
+const { verifyMetaSignature } = require('../middleware/metaSignature');
 
 // VERIFY WEBHOOK
 router.get('/webhook', (req, res) => {
-  const VERIFY_TOKEN = process.env.META_VERIFY_TOKEN || 'hotelbase_secret_token_123';
+  const VERIFY_TOKEN = process.env.META_VERIFY_TOKEN;
   
   let mode = req.query['hub.mode'];
   let token = req.query['hub.verify_token'];
@@ -34,8 +35,21 @@ function isAutomatedGreeting(text) {
   );
 }
 
+// Oxirgi 1 soatda qayta ishlangan xabar ID lari (mid)
+const recentMids = new Map();
+function isDuplicateMid(mid) {
+  const now = Date.now();
+  if (recentMids.size > 2000) {
+    for (const [k, t] of recentMids) if (now - t > 3600 * 1000) recentMids.delete(k);
+  }
+  const seen = recentMids.get(mid);
+  if (seen && now - seen <= 3600 * 1000) return true;
+  recentMids.set(mid, now);
+  return false;
+}
+
 // RECEIVE MESSAGES
-router.post('/webhook', async (req, res) => {
+router.post('/webhook', verifyMetaSignature('instagram'), async (req, res) => {
   const body = req.body;
   console.log('WEBHOOK PAYLOAD:', JSON.stringify(body, null, 2));
 
@@ -77,7 +91,20 @@ router.post('/webhook', async (req, res) => {
           continue;
         }
 
+        // Reklamadagi "Direct'ga yozish" tugmasi orqali boshlangan suhbat: qaysi reklama ekanini eslab qolamiz (ROI uchun)
+        const referral = webhook_event.referral || webhook_event.message?.referral;
+        if (referral?.ad_id && !webhook_event.message?.is_echo) {
+          aiService.rememberAdReferral(senderId, referral).catch((e) => console.error('[REFERRAL] saqlanmadi:', e.message));
+        }
+
         if (!webhook_event.message?.is_echo) {
+          // Meta xabarni qayta yuborsa, AI ikkinchi marta javob bermasin
+          const mid = webhook_event.message?.mid || webhook_event.postback?.mid;
+          if (mid && isDuplicateMid(mid)) {
+            console.log(`[DUPLICATE] ${senderId} xabari (${mid}) avval qayta ishlangan, o'tkazib yuborildi`);
+            continue;
+          }
+
           let messageToSend = webhook_event.message?.text || 
                               webhook_event.postback?.title || 
                               webhook_event.postback?.payload || 

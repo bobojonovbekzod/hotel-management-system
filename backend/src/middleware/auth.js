@@ -41,4 +41,10 @@ const authorize = (...roles) => {
   };
 };
 
-module.exports = { authenticate, authorize };
+// Telegram tozalik boti o'chirilgan: uning login'siz endpoint'lari istalgan userId nomidan davomat/tozalash yozardi.
+// Botni qayta yoqishda Telegram initData imzosini tekshiradigan middleware bilan almashtiring.
+const disabledBotEndpoint = (req, res) => {
+  res.status(410).json({ success: false, message: 'Bu endpoint o\'chirilgan.' });
+};
+
+module.exports = { authenticate, authorize, disabledBotEndpoint };

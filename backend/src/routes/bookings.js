@@ -69,7 +69,7 @@ router.get('/', authenticate, async (req, res) => {
         branch: { select: { name: true } },
         additionalGuests: { include: { guest: true } },
         shift: true,
-        payments: true,
+        payments: { orderBy: { createdAt: 'desc' } },
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -115,6 +115,10 @@ router.post('/', authenticate, authorize('admin', 'director', 'owner'), async (r
 
     if (req.user.role === 'admin' && !shiftId) {
       return res.status(403).json({ success: false, message: 'Avval smena boshlang!' });
+    }
+
+    if ((payments || []).some(p => parseFloat(p.amount) > 0 && !['cash', 'terminal', 'qrcode', 'transfer', 'perechisleniya'].includes(p.method))) {
+      return res.status(400).json({ success: false, message: "To'lov usulini tanlang" });
     }
 
     // Xonani tekshirish
@@ -326,7 +330,7 @@ router.post('/', authenticate, authorize('admin', 'director', 'owner'), async (r
 
     const fullBooking = await prisma.booking.findUnique({
       where: { id: booking.id },
-      include: { room: true, primaryGuest: true, additionalGuests: { include: { guest: true } }, payments: true },
+      include: { room: true, primaryGuest: true, additionalGuests: { include: { guest: true } }, payments: { orderBy: { createdAt: 'desc' } } },
     });
 
     res.status(201).json({ success: true, data: fullBooking, message: 'Mehmon muvaffaqiyatli ro\'yxatga olindi!' });
@@ -339,7 +343,12 @@ router.post('/', authenticate, authorize('admin', 'director', 'owner'), async (r
 // POST /api/bookings/reserve - Oldindan bron qilish
 router.post('/reserve', authenticate, authorize('admin', 'director', 'owner'), async (req, res) => {
   try {
-    const { roomId, firstName, lastName, phone, passportNumber, checkIn, checkOutExpected, totalPrice, advanceAmount, paymentMethod, shiftId } = req.body;
+    const { roomId, firstName, lastName, phone, passportNumber, checkIn, checkOutExpected, totalPrice, advanceAmount, paymentMethod, shiftId, checkInTbd, notes } = req.body;
+
+    // Avans to'lovi smenaga bog'lanishi uchun adminning faol smenasi (shiftId yuborilmagan bo'lsa shu ishlatiladi)
+    let currentShiftId = null;
+    const activeShift = await prisma.shift.findFirst({ where: { adminId: req.user.id, status: 'active' } });
+    if (activeShift) currentShiftId = activeShift.id;
     
     // Telefon yoki pasport bo'yicha mehmonning hozirda faol broni borligini tekshirish
     const phoneClean = (phone || '').trim();
@@ -397,7 +406,11 @@ router.post('/reserve', authenticate, authorize('admin', 'director', 'owner'), a
     }
 
     const room = await prisma.room.findUnique({ where: { id: parseInt(roomId) } });
-    
+    if (!room || room.companyId !== req.user.companyId
+      || ((req.user.role === 'admin' || req.user.role === 'director') && room.branchId !== req.user.branchId)) {
+      return res.status(404).json({ success: false, message: 'Xona topilmadi.' });
+    }
+
     const booking = await prisma.booking.create({
       data: {
         companyId: req.user.companyId,
@@ -412,6 +425,8 @@ router.post('/reserve', authenticate, authorize('admin', 'director', 'owner'), a
         paidAmount: parseFloat(advanceAmount),
         status: 'reserved',
         bookingType: 'daily',
+        checkInTbd: !!checkInTbd,
+        notes: typeof notes === 'string' ? notes.trim().slice(0, 500) || null : null,
         paymentMethod: parseFloat(advanceAmount) > 0 ? paymentMethod : null
       }
     });
@@ -447,18 +462,29 @@ router.post('/:id/payments', authenticate, authorize('admin', 'director', 'owner
   try {
     const bookingId = parseInt(req.params.id);
     const { amount, method, periodStart, periodEnd } = req.body;
+    const payAmount = Number(amount);
+    if (!Number.isFinite(payAmount) || payAmount <= 0) {
+      return res.status(400).json({ success: false, message: "To'lov summasi 0 dan katta bo'lishi kerak" });
+    }
     
     let currentShiftId = null;
     const activeShift = await prisma.shift.findFirst({ where: { adminId: req.user.id, status: 'active' } });
     if (activeShift) currentShiftId = activeShift.id;
 
+    if (req.user.role === 'admin' && !currentShiftId) {
+      return res.status(403).json({ success: false, message: 'Avval smena boshlang!' });
+    }
+
     const booking = await prisma.booking.findUnique({ where: { id: bookingId } });
-    if (!booking) return res.status(404).json({ success: false, message: 'Bron topilmadi' });
+    if (!booking || booking.companyId !== req.user.companyId
+      || ((req.user.role === 'admin' || req.user.role === 'director') && booking.branchId !== req.user.branchId)) {
+      return res.status(404).json({ success: false, message: 'Bron topilmadi' });
+    }
 
     const payment = await prisma.payment.create({
       data: {
         bookingId,
-        amount: parseFloat(amount),
+        amount: payAmount,
         method,
         shiftId: currentShiftId,
         periodStart: periodStart ? new Date(periodStart) : null,
@@ -467,7 +493,7 @@ router.post('/:id/payments', authenticate, authorize('admin', 'director', 'owner
     });
 
     const updateData = {
-      paidAmount: { increment: parseFloat(amount) },
+      paidAmount: { increment: payAmount },
       paymentMethod: booking.paidAmount > 0 && booking.paymentMethod !== method ? 'mixed' : method
     };
 
@@ -486,7 +512,7 @@ router.post('/:id/payments', authenticate, authorize('admin', 'director', 'owner
         if (booking.monthlyFee) {
            updateData.totalPrice = { increment: booking.monthlyFee };
         } else {
-           updateData.totalPrice = { increment: parseFloat(amount) };
+           updateData.totalPrice = { increment: payAmount };
         }
       }
     }
@@ -500,7 +526,7 @@ router.post('/:id/payments', authenticate, authorize('admin', 'director', 'owner
     if (currentShiftId) {
       await prisma.shift.update({
         where: { id: currentShiftId },
-        data: { totalIncome: { increment: parseFloat(amount) } },
+        data: { totalIncome: { increment: payAmount } },
       });
     }
 
@@ -571,7 +597,7 @@ router.post('/:id/penalty', authenticate, authorize('admin', 'director', 'owner'
           branch: { select: { name: true } },
           additionalGuests: { include: { guest: true } },
           shift: true,
-          payments: true
+          payments: { orderBy: { createdAt: 'desc' } }
         }
       });
 
@@ -614,8 +640,36 @@ router.post('/:id/extend', authenticate, authorize('admin', 'director', 'owner')
       return res.status(403).json({ success: false, message: 'Avval smena boshlang!' });
     }
 
-    const booking = await prisma.booking.findUnique({ where: { id: bookingId } });
-    if (!booking) return res.status(404).json({ success: false, message: 'Bron topilmadi' });
+    const booking = await prisma.booking.findUnique({ where: { id: bookingId }, include: { room: true } });
+    if (!booking || booking.companyId !== req.user.companyId
+      || ((req.user.role === 'admin' || req.user.role === 'director') && booking.branchId !== req.user.branchId)) {
+      return res.status(404).json({ success: false, message: 'Bron topilmadi' });
+    }
+
+    const newOut = new Date(newCheckOutDate);
+    const extraPrice = parseFloat(additionalPrice) || 0;
+    if (isNaN(newOut.getTime()) || newOut.getTime() <= Date.now()) {
+      return res.status(400).json({ success: false, message: "Yangi chiqish vaqti kelajakda bo'lishi kerak." });
+    }
+    if (extraPrice < 0 || (paymentAmount !== undefined && paymentAmount !== null && paymentAmount !== '' && !(parseFloat(paymentAmount) >= 0))) {
+      return res.status(400).json({ success: false, message: "Summa noto'g'ri." });
+    }
+
+    // Avtomatik chiqarish (auto-checkout) vaqti tugagan zahoti mehmonni chiqarib yuboradi. Admin shundan keyin uzaytirsa,
+    // mehmon ichkarida bo'lishi mumkin: yaqinda chiqarilgan bronni, xona hali bo'sh bo'lsa, qayta faollashtiramiz.
+    let reopen = false;
+    if (booking.status === 'checked_out') {
+      const recentlyOut = booking.checkOutActual && Date.now() - new Date(booking.checkOutActual).getTime() < 12 * 3600 * 1000;
+      const busy = await prisma.booking.count({ where: { roomId: booking.roomId, status: 'active', id: { not: booking.id } } });
+      if (!recentlyOut || busy > 0) {
+        return res.status(400).json({ success: false, message: busy > 0
+          ? "Bu bron allaqachon chiqarilgan va xonaga boshqa mehmon joylashgan. Yangi bron oching."
+          : "Bu bron allaqachon chiqarilgan. Mehmon qaytgan bo'lsa, yangi bron oching." });
+      }
+      reopen = true;
+    } else if (booking.status !== 'active') {
+      return res.status(400).json({ success: false, message: 'Faqat faol bronni uzaytirish mumkin.' });
+    }
 
     // Payment if any
     let addedPaid = 0;
@@ -636,13 +690,19 @@ router.post('/:id/extend', authenticate, authorize('admin', 'director', 'owner')
     const updatedBooking = await prisma.booking.update({
       where: { id: bookingId },
       data: {
-        checkOutExpected: new Date(newCheckOutDate),
-        totalPrice: { increment: parseFloat(additionalPrice) || 0 },
+        checkOutExpected: newOut,
+        totalPrice: { increment: extraPrice },
         paidAmount: { increment: addedPaid },
+        ...(reopen ? { status: 'active', checkOutActual: null } : {}),
       }
     });
+    if (reopen) {
+      await prisma.room.update({ where: { id: booking.roomId }, data: { status: 'occupied' } });
+      req.io?.to(`branch-${booking.branchId}`).emit('room-status-changed', { roomId: booking.roomId, status: 'occupied' });
+      console.log(`[EXTEND] Bron #${booking.id} chiqarilgandan keyin uzaytirildi, qayta faollashtirildi (${req.user.name})`);
+    }
 
-    res.json({ success: true, data: updatedBooking, message: "Muddat uzaytirildi" });
+    res.json({ success: true, data: updatedBooking, message: reopen ? "Muddat uzaytirildi, mehmon qayta faollashtirildi" : "Muddat uzaytirildi" });
   } catch (error) {
     res.status(500).json({ success: false, message: 'Server xatosi.' });
   }
@@ -803,12 +863,36 @@ router.put('/:id/checkout', authenticate, authorize('admin', 'director', 'owner'
     });
     if (!booking) return res.status(404).json({ success: false, message: 'Bron topilmadi.' });
 
-    const updatedBooking = await prisma.booking.update({
-      where: { id: bookingId },
-      data: {
-        status: 'checked_out',
-        checkOutActual: new Date(),
-      },
+    // Chiqish paytida olingan qo'shimcha to'lov (bo'lsa) smena kassasiga yoziladi
+    const { additionalPayment, paymentMethod } = req.body || {};
+    const extraPaid = parseFloat(additionalPayment) || 0;
+    if (extraPaid < 0) {
+      return res.status(400).json({ success: false, message: "To'lov summasi noto'g'ri." });
+    }
+    const extraMethod = ['cash', 'terminal', 'qrcode', 'transfer', 'perechisleniya'].includes(paymentMethod) ? paymentMethod : 'cash';
+    const extraShiftId = extraPaid > 0 ? await activeShiftIdOf(req.user) : null;
+    if (extraPaid > 0 && !extraShiftId && req.user.role === 'admin') {
+      return res.status(403).json({ success: false, message: 'Avval smena boshlang!' });
+    }
+
+    const updatedBooking = await prisma.$transaction(async (tx) => {
+      if (extraPaid > 0) {
+        await tx.payment.create({ data: { bookingId, amount: extraPaid, method: extraMethod, shiftId: extraShiftId } });
+        if (extraShiftId) {
+          await tx.shift.update({ where: { id: extraShiftId }, data: { totalIncome: { increment: extraPaid } } });
+        }
+      }
+      return tx.booking.update({
+        where: { id: bookingId },
+        data: {
+          status: 'checked_out',
+          checkOutActual: new Date(),
+          ...(extraPaid > 0 ? {
+            paidAmount: { increment: extraPaid },
+            paymentMethod: booking.paidAmount > 0 && booking.paymentMethod !== extraMethod ? 'mixed' : extraMethod,
+          } : {}),
+        },
+      });
     });
 
     // Qolgan faol bronlar borligini tekshirish
@@ -842,17 +926,82 @@ router.put('/:id/checkout', authenticate, authorize('admin', 'director', 'owner'
   }
 });
 
+// Bron shu foydalanuvchining kompaniyasi/filialiga tegishlimi (admin/direktor faqat o'z filiali)
+const ownsBooking = (user, booking) => booking
+  && booking.companyId === user.companyId
+  && !((user.role === 'admin' || user.role === 'director') && booking.branchId !== user.branchId);
+
+const DAY_MS = 24 * 3600 * 1000;
+const startOfDayMs = (d) => Math.floor(d.getTime() / DAY_MS) * DAY_MS;
+const PAY_METHODS = ['cash', 'terminal', 'qrcode'];
+
+async function activeShiftIdOf(user) {
+  const sh = await prisma.shift.findFirst({ where: { adminId: user.id, status: 'active' }, select: { id: true } });
+  return sh ? sh.id : null;
+}
+
 // PUT /api/bookings/:id/cancel
+// Kutishdagi bronda zaklad bo'lsa, body: { refundAmount, refundMethod, refundSource: 'current'|'other', refundDate }
 router.put('/:id/cancel', authenticate, authorize('admin', 'director', 'owner'), async (req, res) => {
   try {
     const bookingId = parseInt(req.params.id);
-    const booking = await prisma.booking.findUnique({ where: { id: bookingId } });
+    const booking = await prisma.booking.findUnique({ where: { id: bookingId }, include: { primaryGuest: true, room: true } });
 
-    if (!booking) return res.status(404).json({ success: false, message: 'Bron topilmadi.' });
+    if (!ownsBooking(req.user, booking)) return res.status(404).json({ success: false, message: 'Bron topilmadi.' });
+    if (booking.status !== 'active' && booking.status !== 'reserved') {
+      return res.status(400).json({ success: false, message: "Bu bron allaqachon yopilgan yoki bekor qilingan." });
+    }
 
-    await prisma.booking.update({
-      where: { id: bookingId },
-      data: { status: 'cancelled' }
+    // Zakladni qaytarish (faqat kutishdagi bron): pul kassadan chiqadi, xarajat sifatida yoziladi
+    const refund = booking.status === 'reserved' ? (parseFloat(req.body.refundAmount) || 0) : 0;
+    let refundNote = '';
+    let refundData = null;
+    if (refund > 0) {
+      if (refund > booking.paidAmount) {
+        return res.status(400).json({ success: false, message: `Qaytariladigan summa zakladdan (${booking.paidAmount.toLocaleString()} so'm) oshmasligi kerak.` });
+      }
+      const method = PAY_METHODS.includes(req.body.refundMethod) ? req.body.refundMethod : 'cash';
+      const source = req.body.refundSource === 'other' ? 'other' : 'current';
+      let shiftId = null;
+      let expenseDate = new Date();
+      if (source === 'current') {
+        shiftId = await activeShiftIdOf(req.user);
+        if (!shiftId && req.user.role === 'admin') {
+          return res.status(403).json({ success: false, message: 'Zakladni qaytarish uchun avval smena boshlang.' });
+        }
+      } else {
+        const d = new Date(req.body.refundDate);
+        if (isNaN(d.getTime()) || d.getTime() > Date.now() + DAY_MS) {
+          return res.status(400).json({ success: false, message: "Zaklad qaysi kun kassasidan qaytarilganini to'g'ri kiriting." });
+        }
+        expenseDate = d;
+      }
+      let category = await prisma.expenseCategory.findFirst({ where: { companyId: req.user.companyId, name: 'Zaklad qaytarildi' } });
+      if (!category) category = await prisma.expenseCategory.create({ data: { companyId: req.user.companyId, name: 'Zaklad qaytarildi' } });
+      refundData = {
+        companyId: booking.companyId,
+        branchId: booking.branchId,
+        adminId: req.user.id,
+        shiftId,
+        categoryId: category.id,
+        amount: refund,
+        description: `Zaklad qaytarildi - ${booking.primaryGuest.firstName} ${booking.primaryGuest.lastName} (${booking.room?.roomNumber}-xona, bron #${booking.id}${source === 'other' ? ', boshqa kun kassasidan' : ''})`,
+        paymentSource: method === 'cash' ? 'cash' : 'bank',
+        expenseDate,
+      };
+      refundNote = `Zaklad ${refund.toLocaleString()} so'm qaytarildi (${method})`;
+    }
+
+    await prisma.$transaction(async (tx) => {
+      if (refundData) await tx.expense.create({ data: refundData });
+      await tx.booking.update({
+        where: { id: bookingId },
+        data: {
+          status: 'cancelled',
+          ...(refund > 0 ? { paidAmount: { decrement: refund } } : {}),
+          ...(refundNote ? { notes: [booking.notes, refundNote].filter(Boolean).join(' | ').slice(0, 500) } : {}),
+        },
+      });
     });
 
     if (booking.status === 'active') {
@@ -877,25 +1026,175 @@ router.put('/:id/cancel', authenticate, authorize('admin', 'director', 'owner'),
       req.io.to(`branch-${branchId}`).emit('room-status-changed', { roomId: booking.roomId, status: newStatus });
     }
 
-    res.json({ success: true, message: "Bron bekor qilindi" });
+    res.json({ success: true, message: refund > 0 ? "Bron bekor qilindi, zaklad qaytarildi" : "Bron bekor qilindi" });
   } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: 'Server xatosi.' });
+  }
+});
+
+// PUT /api/bookings/:id/reservation - Kutishdagi bronni tahrirlash (sana, xona, narx, mehmon ma'lumoti, izoh)
+router.put('/:id/reservation', authenticate, authorize('admin', 'director', 'owner'), async (req, res) => {
+  try {
+    const bookingId = parseInt(req.params.id);
+    const booking = await prisma.booking.findUnique({ where: { id: bookingId }, include: { room: true } });
+    if (!ownsBooking(req.user, booking)) return res.status(404).json({ success: false, message: 'Bron topilmadi.' });
+    if (booking.status !== 'reserved') {
+      return res.status(400).json({ success: false, message: "Faqat kutishdagi bronni tahrirlash mumkin." });
+    }
+
+    const { roomId, checkIn, checkOutExpected, totalPrice, checkInTbd, notes, firstName, lastName, phone, passportNumber, force } = req.body;
+    const data = {};
+
+    let newIn = booking.checkIn;
+    if (checkIn !== undefined && checkIn !== null && checkIn !== '') {
+      newIn = new Date(checkIn);
+      if (isNaN(newIn.getTime()) || newIn.getFullYear() < 2020) {
+        return res.status(400).json({ success: false, message: "Kelish sanasi noto'g'ri." });
+      }
+    }
+    const newOut = sanitizeCheckOutDate(newIn, checkOutExpected !== undefined && checkOutExpected !== '' ? checkOutExpected : booking.checkOutExpected);
+    data.checkIn = newIn;
+    data.checkOutExpected = newOut;
+
+    if (totalPrice !== undefined && totalPrice !== '') {
+      const price = parseFloat(totalPrice);
+      if (!Number.isFinite(price) || price < 0) return res.status(400).json({ success: false, message: "Narx noto'g'ri." });
+      data.totalPrice = price;
+    }
+    if (checkInTbd !== undefined) data.checkInTbd = !!checkInTbd;
+    if (notes !== undefined) data.notes = typeof notes === 'string' ? notes.trim().slice(0, 500) || null : null;
+
+    const targetRoomId = roomId ? parseInt(roomId) : booking.roomId;
+    if (targetRoomId !== booking.roomId) {
+      const room = await prisma.room.findUnique({ where: { id: targetRoomId } });
+      if (!room || room.companyId !== booking.companyId || room.branchId !== booking.branchId) {
+        return res.status(404).json({ success: false, message: 'Xona topilmadi.' });
+      }
+      if (room.status === 'maintenance') {
+        return res.status(400).json({ success: false, message: "Tanlangan xona ta'mirlashda." });
+      }
+      data.roomId = targetRoomId;
+    }
+
+    // Tanlangan xona shu sanalarda band emasligini tekshirish (sig'im to'lsa ogohlantiradi)
+    const willBeTbd = data.checkInTbd !== undefined ? data.checkInTbd : booking.checkInTbd;
+    if (!force && !willBeTbd) {
+      const room = await prisma.room.findUnique({ where: { id: targetRoomId } });
+      const overlapping = await prisma.booking.count({
+        where: {
+          roomId: targetRoomId,
+          id: { not: bookingId },
+          status: { in: ['active', 'reserved'] },
+          checkIn: { lt: newOut },
+          checkOutExpected: { gt: newIn },
+        },
+      });
+      if (overlapping >= (room.capacity || 1)) {
+        return res.status(409).json({
+          success: false,
+          needsForce: true,
+          message: `${room.roomNumber}-xona shu sanalarda band (${overlapping} ta bron). Baribir saqlansinmi?`,
+        });
+      }
+    }
+
+    const guestData = {};
+    if (typeof firstName === 'string' && firstName.trim()) guestData.firstName = firstName.trim();
+    if (typeof lastName === 'string' && lastName.trim()) guestData.lastName = lastName.trim();
+    if (typeof phone === 'string') guestData.phone = phone.trim() || null;
+    if (typeof passportNumber === 'string') guestData.passportNumber = passportNumber.trim() || null;
+
+    const updated = await prisma.$transaction(async (tx) => {
+      if (Object.keys(guestData).length) {
+        // Mehmon yozuvi boshqa bronlar bilan umumiy bo'lsa, eski bronlardagi ism o'zgarib ketmasligi uchun yangi yozuv ochamiz
+        const shared = await tx.booking.count({ where: { primaryGuestId: booking.primaryGuestId, id: { not: bookingId } } });
+        if (shared > 0) {
+          const g = await tx.guest.findUnique({ where: { id: booking.primaryGuestId } });
+          const created = await tx.guest.create({
+            data: {
+              companyId: g.companyId,
+              firstName: g.firstName,
+              lastName: g.lastName,
+              phone: g.phone,
+              passportNumber: g.passportNumber,
+              nationality: g.nationality,
+              ...guestData,
+            },
+          });
+          data.primaryGuestId = created.id;
+        } else {
+          await tx.guest.update({ where: { id: booking.primaryGuestId }, data: guestData });
+        }
+      }
+      return tx.booking.update({ where: { id: bookingId }, data, include: { room: true, primaryGuest: true } });
+    });
+
+    res.json({ success: true, data: updated, message: "Bron yangilandi" });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: 'Server xatosi.' });
+  }
+});
+
+// POST /api/bookings/:id/reservation-payment - Kutishdagi bronga zaklad qo'shish
+router.post('/:id/reservation-payment', authenticate, authorize('admin', 'director', 'owner'), async (req, res) => {
+  try {
+    const bookingId = parseInt(req.params.id);
+    const amount = parseFloat(req.body.amount);
+    const method = PAY_METHODS.includes(req.body.method) ? req.body.method : 'cash';
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return res.status(400).json({ success: false, message: "Summa noto'g'ri." });
+    }
+    const booking = await prisma.booking.findUnique({ where: { id: bookingId } });
+    if (!ownsBooking(req.user, booking)) return res.status(404).json({ success: false, message: 'Bron topilmadi.' });
+    if (booking.status !== 'reserved') {
+      return res.status(400).json({ success: false, message: "Faqat kutishdagi bronga zaklad qo'shish mumkin." });
+    }
+    const shiftId = await activeShiftIdOf(req.user);
+    if (!shiftId && req.user.role === 'admin') {
+      return res.status(403).json({ success: false, message: 'Avval smena boshlang!' });
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.payment.create({ data: { bookingId, amount, method, shiftId, type: 'advance' } });
+      await tx.booking.update({ where: { id: bookingId }, data: { paidAmount: { increment: amount } } });
+      if (shiftId) await tx.shift.update({ where: { id: shiftId }, data: { totalIncome: { increment: amount } } });
+    });
+
+    res.json({ success: true, message: "Zaklad qo'shildi" });
+  } catch (error) {
+    console.error(error);
     res.status(500).json({ success: false, message: 'Server xatosi.' });
   }
 });
 
 // PUT /api/bookings/:id/confirm-reservation
+// Mehmon kelganda: body { arrivalAt } (ixtiyoriy). Qolish muddati (kunlar soni) saqlanadi, chiqish sanasi kelishga qarab suriladi.
 router.put('/:id/confirm-reservation', authenticate, authorize('admin', 'director', 'owner'), async (req, res) => {
   try {
     const bookingId = parseInt(req.params.id);
     const booking = await prisma.booking.findUnique({ where: { id: bookingId } });
 
-    if (!booking || booking.status !== 'reserved') {
+    if (!ownsBooking(req.user, booking) || booking.status !== 'reserved') {
       return res.status(404).json({ success: false, message: 'Kutishdagi bron topilmadi.' });
     }
 
+    let arrival = new Date();
+    if (req.body?.arrivalAt) {
+      const a = new Date(req.body.arrivalAt);
+      if (!isNaN(a.getTime()) && Math.abs(a.getTime() - Date.now()) < 3 * DAY_MS) arrival = a;
+    }
+    const oldIn = new Date(booking.checkIn);
+    const oldOut = new Date(booking.checkOutExpected);
+    const nights = Math.max(1, Math.round((startOfDayMs(oldOut) - startOfDayMs(oldIn)) / DAY_MS));
+    const newOut = startOfDayMs(arrival) === startOfDayMs(oldIn)
+      ? oldOut
+      : new Date(startOfDayMs(arrival) + nights * DAY_MS + (oldOut.getTime() - startOfDayMs(oldOut)));
+
     await prisma.booking.update({
       where: { id: bookingId },
-      data: { status: 'active', checkIn: new Date() } // update check-in to real check-in
+      data: { status: 'active', checkIn: arrival, checkOutExpected: newOut, checkInTbd: false }
     });
 
     // Xona holatini aniqlash (Hybrid)
@@ -904,10 +1203,6 @@ router.put('/:id/confirm-reservation', authenticate, authorize('admin', 'directo
       where: { roomId: booking.roomId, status: 'active' }
     });
 
-    // Check if it should be occupied or available
-    // NOTE: Confirm-reservation is for reserved -> active. For now, we just lock the room.
-    // If it's a hostel mode reservation, we should ideally check rentEntireRoom, but that's complex for reservations.
-    // We'll set it to occupied if capacity is met.
     const newStatus = (activeCount >= room.capacity) ? 'occupied' : 'available';
 
     await prisma.room.update({
@@ -921,6 +1216,7 @@ router.put('/:id/confirm-reservation', authenticate, authorize('admin', 'directo
 
     res.json({ success: true, message: "Mehmon xonaga kiritildi!" });
   } catch (error) {
+    console.error(error);
     res.status(500).json({ success: false, message: 'Server xatosi.' });
   }
 });
@@ -937,7 +1233,7 @@ router.get('/:id', authenticate, async (req, res) => {
         branch: { select: { name: true } },
         additionalGuests: { include: { guest: true } },
         shift: true,
-        payments: true
+        payments: { orderBy: { createdAt: 'desc' } }
       },
     });
     if (!booking) return res.status(404).json({ success: false, message: 'Bron topilmadi.' });
@@ -970,6 +1266,9 @@ router.put('/:id/extend', authenticate, authorize('admin', 'director', 'owner'),
 
     const extraPayment = parseFloat(additionalPayment || 0);
     const extraPrice = parseFloat(additionalPrice || 0);
+    if (!Number.isFinite(extraPayment) || extraPayment < 0) {
+      return res.status(400).json({ success: false, message: "To'lov summasi noto'g'ri" });
+    }
 
     if (extraPayment > 0) {
       await prisma.payment.create({

@@ -6,7 +6,7 @@ const router = express.Router();
 const prisma = new PrismaClient();
 
 // GET /api/dashboard/summary - Umumiy ma'lumotlar
-router.get('/summary', authenticate, async (req, res) => {
+router.get('/summary', authenticate, authorize('owner', 'director', 'supervisor', 'superadmin'), async (req, res) => {
   try {
     const { branchId, month, year, start, end } = req.query;
     
@@ -63,17 +63,19 @@ router.get('/summary', authenticate, async (req, res) => {
     const terminalTotal = paymentMethodStats.find(p => p.method === 'terminal')?._sum.amount || 0;
     const qrcodeTotal = paymentMethodStats.find(p => p.method === 'qrcode')?._sum.amount || 0;
     const transferTotal = paymentMethodStats.find(p => p.method === 'transfer')?._sum.amount || 0;
+    const perechisleniyaTotal = paymentMethodStats.find(p => p.method === 'perechisleniya')?._sum.amount || 0;
     const otherPayments = paymentMethodStats
-      .filter(p => !['cash', 'terminal', 'qrcode', 'transfer'].includes(p.method))
+      .filter(p => !['cash', 'terminal', 'qrcode', 'transfer', 'perechisleniya'].includes(p.method))
       .reduce((sum, p) => sum + (p._sum.amount || 0), 0);
 
-    const totalIncome = cashTotal + terminalTotal + qrcodeTotal + transferTotal + otherPayments;
+    const totalIncome = cashTotal + terminalTotal + qrcodeTotal + transferTotal + perechisleniyaTotal + otherPayments;
 
     const paymentStats = [
       { name: 'Naqd', value: cashTotal },
       { name: 'Terminal', value: terminalTotal },
       { name: 'QrCode', value: qrcodeTotal },
       { name: 'Karta/Karta', value: transferTotal },
+      { name: 'Perechisleniya', value: perechisleniyaTotal },
     ];
 
     // Oylik xarajatlar (Ichki transfer / inkassatsiya xarajat hisoblanmaydi)
@@ -247,7 +249,7 @@ router.get('/summary', authenticate, async (req, res) => {
           admin: { select: { name: true } },
           branch: { select: { name: true } },
           payments: {
-            where: { method: { in: ['terminal', 'qrcode', 'transfer'] } },
+            where: { method: { in: ['terminal', 'qrcode', 'transfer', 'perechisleniya'] } },
             select: { amount: true, method: true }
           },
           expenses: {
@@ -261,8 +263,9 @@ router.get('/summary', authenticate, async (req, res) => {
         const terminal = shift.payments.filter(p => p.method === 'terminal').reduce((sum, p) => sum + p.amount, 0);
         const qrcode = shift.payments.filter(p => p.method === 'qrcode').reduce((sum, p) => sum + p.amount, 0);
         const transfer = shift.payments.filter(p => p.method === 'transfer').reduce((sum, p) => sum + p.amount, 0);
+        const perechisleniya = shift.payments.filter(p => p.method === 'perechisleniya').reduce((sum, p) => sum + p.amount, 0);
         const chiqim = shift.expenses.reduce((sum, e) => sum + e.amount, 0);
-        const qoldiq = shift.totalIncome - terminal - qrcode - transfer - chiqim;
+        const qoldiq = shift.totalIncome - terminal - qrcode - transfer - perechisleniya - chiqim;
 
         return {
           id: shift.id,
@@ -275,6 +278,7 @@ router.get('/summary', authenticate, async (req, res) => {
           terminal,
           qrcode,
           transfer,
+          perechisleniya,
           chiqim,
           qoldiq
         };
@@ -301,6 +305,7 @@ router.get('/summary', authenticate, async (req, res) => {
           const terminal = payments.filter(p => p.method === 'terminal').reduce((sum, p) => sum + p.amount, 0);
           const qrcode = payments.filter(p => p.method === 'qrcode').reduce((sum, p) => sum + p.amount, 0);
           const transfer = payments.filter(p => p.method === 'transfer').reduce((sum, p) => sum + p.amount, 0);
+          const perechisleniya = payments.filter(p => p.method === 'perechisleniya').reduce((sum, p) => sum + p.amount, 0);
           const cash = payments.filter(p => p.method === 'cash').reduce((sum, p) => sum + p.amount, 0);
           const additionalServices = payments.filter(p => p.type !== 'room' && p.type !== 'advance').reduce((sum, p) => sum + p.amount, 0);
 
@@ -348,9 +353,11 @@ router.get('/summary', authenticate, async (req, res) => {
             terminal,
             qrcode,
             transfer,
+            perechisleniya,
             cash,
             additionalServices,
             totalExpenses,
+            inkassatsiyaAmount,
             balance,
             occupiedRooms: occupied,
             totalRooms: total,
@@ -469,8 +476,8 @@ router.get('/summary', authenticate, async (req, res) => {
     });
     const inkassatsiyaTotal = inkassatsiyaExpenses._sum.amount || 0;
 
-    // Hisob raqam (Bank) balansi: QrCode + Terminal + Inkassatsiya (bankka topshirilgan naqd) - Bank xarajatlari
-    const bankBalance = (qrcodeTotal + terminalTotal + inkassatsiyaTotal) - bankExpensesSum;
+    // Hisob raqam (Bank) balansi: QrCode + Terminal + Perechisleniya + Inkassatsiya (bankka topshirilgan naqd) - Bank xarajatlari
+    const bankBalance = (qrcodeTotal + terminalTotal + perechisleniyaTotal + inkassatsiyaTotal) - bankExpensesSum;
 
     const companyTransferExpenses = await prisma.expense.aggregate({
       where: {

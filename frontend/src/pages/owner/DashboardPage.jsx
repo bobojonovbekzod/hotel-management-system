@@ -109,6 +109,9 @@ export default function OwnerDashboard() {
   });
 
   // E-mehmon uslubidagi gradient kartochkalar (Asosiy 5 ta biznes ko'rsatkichi)
+  // Faqat owner, investor va superadminlar uchun sof foyda ko'rsatiladi (direktorlarga ko'rsatilmaydi)
+  const isOwnerOrInvestor = ['owner', 'investor', 'superadmin'].includes(user?.role);
+
   const kpis = [
     {
       label: 'Oylik tushum',
@@ -126,14 +129,14 @@ export default function OwnerDashboard() {
       gradient: 'linear-gradient(135deg, #eb3349 0%, #f45c43 100%)',
       shadow: 'rgba(235, 51, 73, 0.4)',
     },
-    {
+    ...(isOwnerOrInvestor ? [{
       label: 'Oylik Sof Foyda',
       value: (ov?.netProfit || 0).toLocaleString(),
       unit: "so'm",
       icon: TrendingUp,
       gradient: 'linear-gradient(135deg, #059669 0%, #10b981 100%)',
       shadow: 'rgba(16, 185, 129, 0.4)',
-    },
+    }] : []),
     {
       label: 'Kassa (Naqd)',
       value: (ov?.cashBalance || 0).toLocaleString(),
@@ -223,7 +226,7 @@ export default function OwnerDashboard() {
       </div>
 
       {/* KPI Cards — E-mehmon uslubi */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
+      <div className={`grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 ${isOwnerOrInvestor ? 'lg:grid-cols-5' : 'lg:grid-cols-4'} gap-3 sm:gap-4`}>
         {kpis.map((card, idx) => {
           const Icon = card.icon;
           return (
@@ -299,7 +302,7 @@ export default function OwnerDashboard() {
                       dataKey="value"
                     >
                       {data.paymentStats.map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={['#10b981', '#3b82f6', '#8b5cf6', '#f59e0b'][index % 4]} />
+                        <Cell key={`cell-${index}`} fill={['#10b981', '#3b82f6', '#8b5cf6', '#f59e0b', '#6366f1'][index % 5]} />
                       ))}
                     </Pie>
                     <Tooltip
@@ -320,8 +323,9 @@ export default function OwnerDashboard() {
                     { dot: '#10b981', bar: 'bg-emerald-500', bg: 'bg-emerald-50/60', border: 'border-emerald-200/60', text: 'text-emerald-700' },
                     { dot: '#3b82f6', bar: 'bg-blue-500', bg: 'bg-blue-50/60', border: 'border-blue-200/60', text: 'text-blue-700' },
                     { dot: '#8b5cf6', bar: 'bg-purple-500', bg: 'bg-purple-50/60', border: 'border-purple-200/60', text: 'text-purple-700' },
-                    { dot: '#f59e0b', bar: 'bg-amber-500', bg: 'bg-amber-50/60', border: 'border-amber-200/60', text: 'text-amber-700' }
-                  ][index % 4];
+                    { dot: '#f59e0b', bar: 'bg-amber-500', bg: 'bg-amber-50/60', border: 'border-amber-200/60', text: 'text-amber-700' },
+                    { dot: '#6366f1', bar: 'bg-indigo-500', bg: 'bg-indigo-50/60', border: 'border-indigo-200/60', text: 'text-indigo-700' }
+                  ][index % 5];
                   const total = ov?.totalIncome || 1;
                   const pct = total > 0 ? Number(((item.value / total) * 100).toFixed(1)) : 0;
                   return (
@@ -337,6 +341,7 @@ export default function OwnerDashboard() {
                             {item.name === 'Terminal' && '💳 '}
                             {item.name === 'QrCode' && '📱 '}
                             {item.name === 'Karta/Karta' && '💳 '}
+                            {item.name === 'Perechisleniya' && '🏦 '}
                             {item.name === 'Karta/Karta' ? 'Kartadan kartaga' : item.name}
                           </span>
                         </div>
@@ -400,20 +405,47 @@ export default function OwnerDashboard() {
           </div>
 
           {/* Expenses by Category */}
-          <div className="card">
-            <h3 className="text-lg font-bold text-slate-900 tracking-tight mb-4 flex items-center gap-2">
-              <LogOut size={20} className="text-red-500" /> Xarajatlar toifasi bo'yicha
-            </h3>
-            <div className="space-y-4">
-              {data?.expensesByCategory?.map((ec, idx) => (
-                <div key={idx} className="flex items-center justify-between p-3 bg-slate-50 rounded-xl border border-slate-100">
-                  <span className="font-medium text-slate-800 capitalize">{ec.category}</span>
-                  <span className="font-bold text-red-600">{ec._sum.amount?.toLocaleString() || 0} so'm</span>
+          <div className="card flex flex-col justify-between">
+            <div>
+              <h3 className="text-lg font-bold text-slate-900 tracking-tight mb-4 flex items-center gap-2">
+                <LogOut size={20} className="text-red-500" /> Xarajatlar toifasi bo'yicha
+              </h3>
+              <div className="space-y-2.5">
+                {data?.expensesByCategory?.map((ec, idx) => (
+                  <div key={idx} className="flex items-center justify-between p-3 bg-slate-50 rounded-xl border border-slate-100">
+                    <span className="font-medium text-slate-800 capitalize text-sm">{ec.category}</span>
+                    <span className="font-bold text-red-600 text-sm">−{ec._sum.amount?.toLocaleString() || 0} so'm</span>
+                  </div>
+                ))}
+                {(!data?.expensesByCategory || data.expensesByCategory.length === 0) && (
+                  <p className="text-slate-600 text-center py-4">Ma'lumot yo'q</p>
+                )}
+              </div>
+            </div>
+
+            {/* Pastga qarab ayirganda Kassadagi Ostatka Pul chiqishi */}
+            <div className="mt-4 pt-3 border-t border-slate-200 space-y-2">
+              <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-red-50/70 border border-red-100 text-xs">
+                <span className="font-semibold text-slate-700">Jami operatsion xarajatlar:</span>
+                <span className="font-bold text-red-600">−{(ov?.totalExpenses || 0).toLocaleString()} so'm</span>
+              </div>
+              {(ov?.inkassatsiyaTotal > 0) && (
+                <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-indigo-50/70 border border-indigo-100 text-xs">
+                  <span className="font-semibold text-slate-700">Bankka inkassatsiya (Naqd ➔ Bank):</span>
+                  <span className="font-bold text-indigo-700">−{(ov?.inkassatsiyaTotal || 0).toLocaleString()} so'm</span>
                 </div>
-              ))}
-              {(!data?.expensesByCategory || data.expensesByCategory.length === 0) && (
-                <p className="text-slate-600 text-center py-4">Ma'lumot yo'q</p>
               )}
+              <div className="flex items-center justify-between px-3 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs">
+                <div>
+                  <span className="font-bold text-slate-900 block">= Kassadagi ostatka pul (Naqd qoldiq)</span>
+                  <span className="text-[10.5px] text-slate-500">
+                    Jami tushum − (Terminal + QR + Karta + Perechisleniya) − Xarajat − Inkassatsiya
+                  </span>
+                </div>
+                <span className="font-extrabold text-emerald-700 text-sm shrink-0">
+                  {(ov?.cashBalance || 0).toLocaleString()} so'm
+                </span>
+              </div>
             </div>
           </div>
 
@@ -529,6 +561,7 @@ export default function OwnerDashboard() {
                   <th className="table-th text-right">Terminal</th>
                   <th className="table-th text-right">QR Code</th>
                   <th className="table-th text-right">Karta/Karta</th>
+                  <th className="table-th text-right">Perechisleniya</th>
                   <th className="table-th text-right">Chiqim</th>
                   <th className="table-th text-right font-bold text-emerald-600">Qoldiq kassa</th>
                 </tr>
@@ -552,10 +585,11 @@ export default function OwnerDashboard() {
                     <td className="table-td font-medium text-slate-800">{sr.adminName}</td>
                     {user?.role !== 'director' && <td className="table-td text-slate-600">{sr.branchName}</td>}
                     <td className="table-td text-right font-bold text-slate-900">{sr.totalIncome.toLocaleString()}</td>
-                    <td className="table-td text-right text-slate-700">{(sr.totalIncome - sr.terminal - sr.qrcode - (sr.transfer || 0)).toLocaleString()}</td>
+                    <td className="table-td text-right text-slate-700">{(sr.totalIncome - sr.terminal - sr.qrcode - (sr.transfer || 0) - (sr.perechisleniya || 0)).toLocaleString()}</td>
                     <td className="table-td text-right text-slate-700">{sr.terminal.toLocaleString()}</td>
                     <td className="table-td text-right text-slate-700">{sr.qrcode.toLocaleString()}</td>
                     <td className="table-td text-right text-slate-700">{(sr.transfer || 0).toLocaleString()}</td>
+                    <td className="table-td text-right text-slate-700">{(sr.perechisleniya || 0).toLocaleString()}</td>
                     <td className="table-td text-right text-red-500">{sr.chiqim.toLocaleString()}</td>
                     <td className="table-td text-right font-bold text-emerald-600 bg-emerald-50">{sr.qoldiq.toLocaleString()}</td>
                   </tr>
@@ -630,11 +664,17 @@ export default function OwnerDashboard() {
                   <th className="table-th text-right cursor-pointer group select-none" onClick={() => handleSort('transfer')}>
                     <div className="flex items-center justify-end gap-1">Kartadan kartaga {renderSortIcon('transfer')}</div>
                   </th>
+                  <th className="table-th text-right cursor-pointer group select-none" onClick={() => handleSort('perechisleniya')}>
+                    <div className="flex items-center justify-end gap-1">Perechisleniya {renderSortIcon('perechisleniya')}</div>
+                  </th>
                   <th className="table-th text-right text-red-500 cursor-pointer group select-none" onClick={() => handleSort('totalExpenses')}>
                     <div className="flex items-center justify-end gap-1">Xarajatlar {renderSortIcon('totalExpenses')}</div>
                   </th>
+                  <th className="table-th text-right text-indigo-600 cursor-pointer group select-none" onClick={() => handleSort('inkassatsiyaAmount')}>
+                    <div className="flex items-center justify-end gap-1">Inkassatsiya {renderSortIcon('inkassatsiyaAmount')}</div>
+                  </th>
                   <th className="table-th text-right font-bold text-emerald-600 cursor-pointer group select-none" onClick={() => handleSort('balance')}>
-                    <div className="flex items-center justify-end gap-1">Qoldiq {renderSortIcon('balance')}</div>
+                    <div className="flex items-center justify-end gap-1">Kassa qoldig'i (Ostatka) {renderSortIcon('balance')}</div>
                   </th>
                 </tr>
               </thead>
@@ -664,8 +704,14 @@ export default function OwnerDashboard() {
                     <td className="table-td text-right text-slate-600">
                       {(bs.transfer || 0).toLocaleString()}
                     </td>
+                    <td className="table-td text-right text-slate-600">
+                      {(bs.perechisleniya || 0).toLocaleString()}
+                    </td>
                     <td className="table-td text-right font-medium text-red-500">
                       {(bs.totalExpenses || 0).toLocaleString()}
+                    </td>
+                    <td className="table-td text-right font-medium text-indigo-600">
+                      {(bs.inkassatsiyaAmount || 0).toLocaleString()}
                     </td>
                     <td className="table-td text-right font-bold text-emerald-600 bg-emerald-50/50">
                       {(bs.balance || 0).toLocaleString()} <span className="text-xs font-normal text-emerald-600/70">so'm</span>

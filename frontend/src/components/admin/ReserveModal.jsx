@@ -17,7 +17,9 @@ function ReserveModal({ onClose, onSuccess, shift }) {
     checkOutExpected: '',
     totalPrice: '',
     advanceAmount: '',
-    paymentMethod: 'cash'
+    paymentMethod: 'cash',
+    checkInTbd: false,
+    notes: ''
   });
   const [loading, setLoading] = useState(false);
 
@@ -34,6 +36,8 @@ function ReserveModal({ onClose, onSuccess, shift }) {
 
     const payload = {
       ...formData,
+      checkIn: new Date(formData.checkIn).toISOString(),
+      checkOutExpected: new Date(formData.checkOutExpected).toISOString(),
       totalPrice: parseFloat(parseNumberInput(formData.totalPrice)) || 0,
       advanceAmount: parseFloat(parseNumberInput(formData.advanceAmount)) || 0,
       shiftId: shift ? shift.id : null
@@ -84,6 +88,11 @@ function ReserveModal({ onClose, onSuccess, shift }) {
               <input type="text" className="input-field" value={formData.phone} onChange={e => setFormData({...formData, phone: e.target.value})} placeholder="+998" required />
             </div>
           </div>
+
+          <label className="flex items-center gap-2 text-sm font-medium text-slate-800 cursor-pointer">
+            <input type="checkbox" className="w-4 h-4" checked={formData.checkInTbd} onChange={e => setFormData({...formData, checkInTbd: e.target.checked})} />
+            Kelish sanasi hali aniq emas (taxminiy sanani kiriting, keyin o'zgartirasiz)
+          </label>
 
           <div className="space-y-4">
             <div>
@@ -174,6 +183,11 @@ function ReserveModal({ onClose, onSuccess, shift }) {
                 </button>
               ))}
             </div>
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-slate-800 mb-1">Izoh (ixtiyoriy)</label>
+            <textarea className="input-field" rows={2} maxLength={500} value={formData.notes} onChange={e => setFormData({...formData, notes: e.target.value})} placeholder="Masalan: 20-nodan keyin keladi" />
           </div>
 
           <div className="flex justify-end gap-3 pt-4 border-t border-slate-300">

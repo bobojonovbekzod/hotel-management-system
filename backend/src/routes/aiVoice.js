@@ -14,13 +14,32 @@ const { authenticate, authorize } = require('../middleware/auth');
 
 const router = express.Router();
 
+// Moliyaviy AI faqat egasi uchun
+const ownerOnly = authorize('owner', 'superadmin');
+
+// /turn faqat Asterisk PBX serveridan to'g'ridan-to'g'ri (port orqali) qabul qilinadi.
+// Nginx haqiqiy IP ni uzatmaydi, shuning uchun headerlarga ishonilmaydi: nginx orqali kelgan so'rov 127.0.0.1 bo'lib ko'rinadi va rad etiladi.
+const PBX_ALLOWED_IPS = (process.env.ASTERISK_ALLOWED_IPS || '89.126.208.59')
+  .split(',')
+  .map(ip => ip.trim())
+  .filter(Boolean);
+
+const pbxOnly = (req, res, next) => {
+  const ip = (req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+  if (!PBX_ALLOWED_IPS.includes(ip)) {
+    console.warn(`[ai-voice] /turn rad etildi: ${ip}`);
+    return res.status(403).send('Forbidden');
+  }
+  next();
+};
+
 // GET /api/ai-voice/health
 router.get('/health', (req, res) => {
   res.json({ status: 'ok', service: 'HotelBase Executive Voice Assistant' });
 });
 
 // GET /api/ai-voice/summary - Live stats for AI Assistant page
-router.get('/summary', authenticate, async (req, res) => {
+router.get('/summary', authenticate, ownerOnly, async (req, res) => {
   try {
     const stats = await getExecutiveDashboardStats();
     res.json(stats);
@@ -31,7 +50,7 @@ router.get('/summary', authenticate, async (req, res) => {
 });
 
 // GET /api/ai-voice/logs - Recent calls
-router.get('/logs', authenticate, (req, res) => {
+router.get('/logs', authenticate, ownerOnly, (req, res) => {
   try {
     const logs = getCallLogs();
     res.json(logs);
@@ -41,7 +60,7 @@ router.get('/logs', authenticate, (req, res) => {
 });
 
 // DELETE /api/ai-voice/logs - Clear call logs from CRM and Asterisk PBX
-router.delete('/logs', authenticate, authorize('owner', 'superadmin'), async (req, res) => {
+router.delete('/logs', authenticate, ownerOnly, async (req, res) => {
   try {
     await clearCallLogs();
     res.json({ success: true, message: "Qo'ng'iroqlar jurnali CRM va ATS serveridan butunlay tozalandi" });
@@ -51,7 +70,7 @@ router.delete('/logs', authenticate, authorize('owner', 'superadmin'), async (re
 });
 
 // POST /api/ai-voice/chat - Web-based text & voice query (non-streaming fallback)
-router.post('/chat', authenticate, express.json(), async (req, res) => {
+router.post('/chat', authenticate, ownerOnly, express.json(), async (req, res) => {
   try {
     const { message, history, generateAudio = false } = req.body;
     if (!message || !message.trim()) {
@@ -67,7 +86,7 @@ router.post('/chat', authenticate, express.json(), async (req, res) => {
 });
 
 // POST /api/ai-voice/chat-stream - Server-Sent Events (SSE) streaming endpoint
-router.post('/chat-stream', authenticate, express.json(), async (req, res) => {
+router.post('/chat-stream', authenticate, ownerOnly, express.json(), async (req, res) => {
   const { message, history } = req.body;
   if (!message || !message.trim()) {
     return res.status(400).json({ error: 'Xabar matni kiritilmadi' });
@@ -111,7 +130,7 @@ router.post('/chat-stream', authenticate, express.json(), async (req, res) => {
 });
 
 // POST /api/ai-voice/tts - On-demand TTS generation
-router.post('/tts', authenticate, express.json(), async (req, res) => {
+router.post('/tts', authenticate, ownerOnly, express.json(), async (req, res) => {
   try {
     const { text } = req.body;
     if (!text || !text.trim()) {
@@ -139,7 +158,7 @@ router.post('/call', authenticate, authorize('owner', 'superadmin', 'director'),
 });
 
 // POST /api/ai-voice/turn - Receives audio from Asterisk PBX, processes with Gemini, returns PCM audio
-router.post('/turn', express.raw({ type: '*/*', limit: '15mb' }), async (req, res) => {
+router.post('/turn', pbxOnly, express.raw({ type: '*/*', limit: '15mb' }), async (req, res) => {
   try {
     const audioBuffer = req.body;
     if (!audioBuffer || audioBuffer.length === 0) {

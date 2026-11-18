@@ -2,73 +2,26 @@ const express = require('express');
 const router = express.Router();
 const { PrismaClient } = require('@prisma/client');
 const prisma = new PrismaClient();
-const { authenticate } = require('../middleware/auth');
+const { authenticate, authorize } = require('../middleware/auth');
+const { verifyLeadsWebhook } = require('../middleware/metaSignature');
+const { RECORDING_ROLES, signRecordingUrl } = require('../utils/recordingUrl');
+const ads = require('../services/adsService');
 
-function cleanMetaVal(str, fallback = '') {
-  if (!str) return fallback;
-  if (typeof str !== 'string') return String(str);
-  if (str.includes('<test lead:') || str.includes('dummy data for')) {
-    if (str.includes('ism') || str.includes('name')) return 'Test Mijoz (Meta Test)';
-    if (str.includes('phone') || str.includes('telefon') || str.includes('bog\'lanish')) return '+998901234567';
-    if (str.includes('filial') || str.includes('shaxar') || str.includes('city')) return 'Toshkent Filiali';
-    return str.replace(/<test lead: dummy data for |>/gi, '').trim();
-  }
-  return str.trim();
-}
-
-// Helper to fetch lead details from Meta Graph API if leadgen_id is present
-async function fetchMetaLeadDetails(leadgenId, accessToken) {
-  if (!leadgenId) return null;
-  try {
-    const token = accessToken || process.env.META_ACCESS_TOKEN;
-    if (!token) return null;
-
-    const res = await fetch(`https://graph.facebook.com/v20.0/${leadgenId}?access_token=${token}`);
-    const data = await res.json();
-    console.log('📦 META GRAPH API LEAD DATA:', JSON.stringify(data, null, 2));
-
-    if (data && data.field_data) {
-      let extractedName = '';
-      let extractedPhone = '';
-      let extractedCity = '';
-      let extraNotes = [];
-
-      for (const field of data.field_data) {
-        const val = field.values && field.values[0] ? field.values[0] : '';
-        const lowerName = (field.name || '').toLowerCase();
-
-        if (lowerName.includes('ism') || lowerName.includes('name') || lowerName.includes('full_name')) {
-          extractedName = cleanMetaVal(val, 'Meta Mijoz');
-        } else if (lowerName.includes('telefon') || lowerName.includes('phone') || lowerName.includes('raqam') || lowerName.includes('bog\'lanish')) {
-          extractedPhone = cleanMetaVal(val, '+998901234567');
-        } else if (lowerName.includes('shaxar') || lowerName.includes('filial') || lowerName.includes('city') || lowerName.includes('region')) {
-          extractedCity = cleanMetaVal(val, 'Toshkent');
-          extraNotes.push(`Filial/Shahar: ${extractedCity}`);
-        } else {
-          extraNotes.push(`${field.name}: ${cleanMetaVal(val, '')}`);
-        }
-      }
-
-      return {
-        name: extractedName || 'Meta Mijoz',
-        phone: extractedPhone || '+998901234567',
-        region: extractedCity || 'Toshkent',
-        notes: extraNotes.join('\n'),
-        leadgenId
-      };
-    }
-  } catch (err) {
-    console.error('Error fetching Meta lead details:', err.message);
-  }
-  return null;
-}
+const {
+  claimLeadgen,
+  releaseLeadgen,
+  leadgenExists,
+  fetchMetaLeadDetails,
+  createLeadFromCandidate,
+  syncMetaLeads
+} = require('../services/metaLeadsService');
 
 // -------------------------------------------------------------
 // PUBLIC WEBHOOKS (META / INSTAGRAM / MAKE.COM / ZAPIER)
 // -------------------------------------------------------------
 
 // POST /api/leads/meta-webhook - Receive Meta Lead Ads
-router.post('/meta-webhook', async (req, res) => {
+router.post('/meta-webhook', verifyLeadsWebhook, async (req, res) => {
   try {
     console.log('📥 INCOMING META LEAD BODY:', JSON.stringify(req.body, null, 2));
 
@@ -81,76 +34,70 @@ router.post('/meta-webhook', async (req, res) => {
       }
     }
 
-    let name = bodyData.name || req.query.name;
-    let phone = bodyData.phone || req.query.phone;
-    let region = bodyData.region || req.query.region || 'toshkent_shaxri';
-    let source = bodyData.source || req.query.source || 'Instagram Ads (Meta Direct)';
-    let notes = bodyData.notes || req.query.notes || '';
-    let companyId = bodyData.companyId ? parseInt(bodyData.companyId) : 1;
+    const source = bodyData.source || req.query.source || 'Instagram Ads (Meta Direct)';
+    const candidates = [];
 
-    // If payload is a direct Meta Webhook notification (entry array)
-    if (bodyData.entry && Array.isArray(bodyData.entry)) {
+    if (Array.isArray(bodyData.entry)) {
+      // Meta Lead Ads xabari: har bir leadgen alohida lid. Kompaniya so'rovdan olinmaydi.
       for (const entryItem of bodyData.entry) {
-        if (entryItem.changes && Array.isArray(entryItem.changes)) {
-          for (const change of entryItem.changes) {
-            if (change.field === 'leadgen' && change.value) {
-              const leadgenId = change.value.leadgen_id;
-              const formId = change.value.form_id;
-
-              const fetched = await fetchMetaLeadDetails(leadgenId);
-              if (fetched) {
-                name = fetched.name;
-                phone = fetched.phone;
-                region = fetched.region || region;
-                notes = fetched.notes || notes;
-              } else {
-                name = name || `Meta Lead #${leadgenId ? leadgenId.slice(-4) : 'Yangi'}`;
-                phone = phone || '+998';
-                notes = `Meta Form ID: ${formId || ''}, Leadgen ID: ${leadgenId || ''}`;
-              }
-            }
+        for (const change of Array.isArray(entryItem.changes) ? entryItem.changes : []) {
+          if (change.field !== 'leadgen' || !change.value?.leadgen_id) continue;
+          const leadgenId = String(change.value.leadgen_id);
+          if (!/^\d{5,25}$/.test(leadgenId)) continue;
+          if (!claimLeadgen(leadgenId) || await leadgenExists(leadgenId)) {
+            console.log(`[LEADS] Leadgen ${leadgenId} avval qabul qilingan, takror yozilmadi`);
+            continue;
           }
+          const fetched = await fetchMetaLeadDetails(leadgenId);
+          if (!fetched && !req.webhookAuth) {
+            // Imzosiz so'rov: lid Meta'da topilmasa soxta deb hisoblanadi
+            console.warn(`[LEADS] Leadgen ${leadgenId} imzosiz keldi va Graph API'da tasdiqlanmadi, yozilmadi`);
+            releaseLeadgen(leadgenId);
+            continue;
+          }
+          candidates.push({
+            leadgenId,
+            companyId: 1,
+            name: fetched ? fetched.name : `Meta Lead #${leadgenId.slice(-4)}`,
+            phone: fetched ? fetched.phone : '+998',
+            region: fetched?.region || 'toshkent_shaxri',
+            notes: fetched
+              ? [fetched.notes, `Leadgen ID: ${leadgenId}`].filter(Boolean).join('\n')
+              : `Meta Form ID: ${change.value.form_id || ''}, Leadgen ID: ${leadgenId}`,
+            adId: change.value.ad_id || fetched?.adId || null
+          });
         }
       }
+    } else if (req.webhookAuth === 'key') {
+      // Make.com / Zapier: maydonlar to'g'ridan-to'g'ri keladi
+      const companyId = parseInt(bodyData.companyId);
+      candidates.push({
+        companyId: companyId > 0 ? companyId : 1,
+        name: bodyData.name || req.query.name,
+        phone: bodyData.phone || req.query.phone,
+        region: bodyData.region || req.query.region || 'toshkent_shaxri',
+        notes: bodyData.notes || req.query.notes || '',
+        adId: bodyData.ad_id || req.query.ad_id || null
+      });
     }
 
-    // Save lead into Database
-    const savedLead = await prisma.lead.create({
-      data: {
-        companyId: companyId,
-        name: name || 'Yangi Mijoz',
-        phone: phone || '+998',
-        region: region,
-        source: source,
-        notes: notes,
-        stage: 'new',
-        revenue: 0
-      }
-    });
-
-    const leadPayload = {
-      id: `Lead #${savedLead.id}`,
-      dbId: savedLead.id,
-      name: savedLead.name,
-      phone: savedLead.phone,
-      region: savedLead.region,
-      source: savedLead.source,
-      notes: savedLead.notes,
-      stage: savedLead.stage,
-      revenue: savedLead.revenue,
-      createdAt: savedLead.createdAt
-    };
-
-    // Emit real-time Socket.io event to all connected Call Operators
     const io = req.app.get('io');
-    if (io) {
-      io.emit('new_lead_received', leadPayload);
+    const saved = [];
+    for (const c of candidates) {
+      try {
+        const leadPayload = await createLeadFromCandidate({ ...c, source }, io);
+        saved.push(leadPayload);
+      } catch (e) {
+        if (c.leadgenId) releaseLeadgen(c.leadgenId);
+        throw e;
+      }
     }
 
     res.status(200).json({
       success: true,
-      message: 'Lead received and stored successfully!',
-      data: leadPayload
+      message: saved.length ? 'Lead received and stored successfully!' : 'No new lead',
+      data: saved[0] || null,
+      count: saved.length
     });
   } catch (error) {
     console.error('Lead webhook error:', error);
@@ -164,10 +111,22 @@ router.get('/meta-webhook', (req, res) => {
   const token = req.query['hub.verify_token'];
   const challenge = req.query['hub.challenge'];
 
-  if (mode && token === 'hotelbase_lead_secret_2026') {
+  if (mode && process.env.META_LEAD_VERIFY_TOKEN && token === process.env.META_LEAD_VERIFY_TOKEN) {
     return res.status(200).send(challenge);
   }
   res.sendStatus(403);
+});
+
+// POST /api/leads/sync-meta - Qo'lda Meta Lead Forms dan o'tkazib yuborilgan lidlarni sinxronlash
+router.post('/sync-meta', authenticate, authorize('operator', 'admin', 'owner', 'director', 'superadmin'), async (req, res) => {
+  try {
+    const io = req.app.get('io');
+    const result = await syncMetaLeads({ io });
+    res.json({ success: true, ...result });
+  } catch (err) {
+    console.error('[META-LEADS-SYNC] Manual sync error:', err.message);
+    res.status(500).json({ success: false, message: err.message });
+  }
 });
 
 // -------------------------------------------------------------
@@ -202,6 +161,8 @@ router.get('/', authenticate, async (req, res) => {
       orderBy: { createdAt: 'desc' }
     });
 
+    const adNames = await ads.resolveAdNames(leads.map(l => l.adId)).catch(() => new Map());
+
     const formattedLeads = leads.map(l => ({
       id: `Lead #${l.id}`,
       dbId: l.id,
@@ -212,6 +173,8 @@ router.get('/', authenticate, async (req, res) => {
       region: l.region,
       tag: l.tag || l.source || '',
       source: l.source,
+      campaignName: adNames.get(l.adId)?.campaign || null,
+      adName: adNames.get(l.adId)?.ad || null,
       roomType: l.roomType,
       revenue: l.revenue || 0,
       stage: l.stage,
@@ -225,7 +188,7 @@ router.get('/', authenticate, async (req, res) => {
         type: 'call',
         text: `${cl.direction === 'incoming' ? 'Kiruvchi' : 'Chiquvchi'} qo'ng'iroq (${Math.floor(cl.duration / 60)}m ${cl.duration % 60}s)`,
         time: cl.createdAt.toLocaleTimeString('ru-RU', { timeZone: 'Asia/Tashkent', hour: '2-digit', minute: '2-digit' }),
-        audioUrl: cl.audioUrl
+        audioUrl: RECORDING_ROLES.includes(req.user.role) ? signRecordingUrl(cl.audioUrl) : null
       }))
     }));
 
@@ -298,9 +261,11 @@ router.post('/', authenticate, async (req, res) => {
 });
 
 // PATCH /api/leads/:id - Update lead (stage, notes, revenue, etc.)
-router.patch('/:id', authenticate, async (req, res) => {
+router.patch('/:id', authenticate, authorize('operator', 'owner', 'director', 'superadmin'), async (req, res) => {
   try {
     const leadId = parseInt(req.params.id.replace('Lead #', ''));
+    const ownLead = await prisma.lead.findFirst({ where: { id: leadId, companyId: req.user.companyId || 1 }, select: { id: true } });
+    if (!ownLead) return res.status(404).json({ success: false, message: 'Lid topilmadi' });
     const { stage, notes, revenue, name, phone, region, taskStatus, taskText, branchId } = req.body;
 
     const dataToUpdate = {};
@@ -333,9 +298,11 @@ router.patch('/:id', authenticate, async (req, res) => {
 });
 
 // DELETE /api/leads/:id - Delete a lead
-router.delete('/:id', authenticate, async (req, res) => {
+router.delete('/:id', authenticate, authorize('operator', 'owner', 'director', 'superadmin'), async (req, res) => {
   try {
     const leadId = parseInt(req.params.id.replace('Lead #', ''));
+    const ownLead = await prisma.lead.findFirst({ where: { id: leadId, companyId: req.user.companyId || 1 }, select: { id: true } });
+    if (!ownLead) return res.status(404).json({ success: false, message: 'Lid topilmadi' });
     await prisma.leadCallLog.deleteMany({ where: { leadId } });
     await prisma.lead.delete({ where: { id: leadId } });
     res.json({ success: true, message: "Lid o'chirildi" });
@@ -413,7 +380,7 @@ router.get('/stats', authenticate, async (req, res) => {
       await astSSH.connect({
         host: '89.126.208.59',
         username: 'root',
-        password: 'Je%K8$Q42R7H%IH',
+        password: process.env.ASTERISK_SSH_PASSWORD,
         readyTimeout: 4000
       });
       const cdrStatsQuery = `sqlite3 -header -csv /var/log/asterisk/master.db "
@@ -579,7 +546,7 @@ router.get('/stats', authenticate, async (req, res) => {
 
 // GET /api/leads/calls - Fetch Call Logs History (Integrated with Asterisk PBX CDR & Audio)
 // GET /api/leads/calls - Fetch Call Logs History with Pagination & Date Filters
-router.get('/calls', authenticate, async (req, res) => {
+router.get('/calls', authenticate, authorize(...RECORDING_ROLES), async (req, res) => {
   try {
     const companyId = req.user.companyId || 1;
     const page = Math.max(1, parseInt(req.query.page) || 1);
@@ -603,7 +570,7 @@ router.get('/calls', authenticate, async (req, res) => {
       await astSSH.connect({
         host: '89.126.208.59',
         username: 'root',
-        password: 'Je%K8$Q42R7H%IH',
+        password: process.env.ASTERISK_SSH_PASSWORD,
         readyTimeout: 5000
       });
 
@@ -712,7 +679,7 @@ router.get('/calls', authenticate, async (req, res) => {
 
           const hasRecord = isAnswered && !!exactAudioFilename;
           const audioUrl = hasRecord 
-            ? `/api/recordings/fetch?filename=${encodeURIComponent(exactAudioFilename)}&phone=${encodeURIComponent(cleanPhone)}&duration=${billsec}` 
+            ? signRecordingUrl(`/api/recordings/fetch?filename=${encodeURIComponent(exactAudioFilename)}&phone=${encodeURIComponent(cleanPhone)}&duration=${billsec}`) 
             : null;
 
           // Match with CRM lead

@@ -43,6 +43,7 @@ const paymentIcon = {
   cash: <Wallet size={16} className="text-emerald-500" title="Naqd" />, 
   terminal: <CreditCard size={16} className="text-blue-500" title="Terminal" />, 
   qrcode: <Smartphone size={16} className="text-orange-500" title="QR Code" />,
+  perechisleniya: <CreditCard size={16} className="text-indigo-500" title="Perechisleniya" />,
   mixed: <List size={16} className="text-purple-500" title="Aralash" />
 };
 
@@ -572,7 +573,7 @@ export default function AdminBookingsPage() {
                     <span>To'lovlar tarixi ({selected.payments.length} ta):</span>
                   </p>
                   <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
-                    {selected.payments.map((p) => {
+                    {[...(selected.payments || [])].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)).map((p) => {
                       const isPenalty = p.type === 'penalty';
                       return (
                         <div 

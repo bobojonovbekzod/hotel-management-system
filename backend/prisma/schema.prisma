@@ -176,6 +176,7 @@ enum Role {
   cleaner
   operator
   investor
+  marketer
 }
 
 // Xonalar
@@ -247,6 +248,7 @@ model Booking {
   bookingType      String         @default("daily")
   shiftType        ShiftType?
   notes            String?
+  checkInTbd       Boolean        @default(false) // oldindan bron: kelish sanasi hali aniq emas
   createdAt        DateTime       @default(now())
   updatedAt        DateTime       @updatedAt
 
@@ -281,6 +283,7 @@ enum PaymentMethod {
   terminal
   mixed
   transfer
+  perechisleniya
 }
 
 model Payment {
@@ -649,6 +652,7 @@ model Lead {
   taskStatus   String?       @default("none")
   taskText     String?
   assignedToId Int?
+  adId         String?       // Meta reklama ID si (qaysi reklamadan kelgani); eski lidlarda bo'sh
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
 
@@ -657,7 +661,21 @@ model Lead {
   assignedTo User?         @relation("AssignedLeads", fields: [assignedToId], references: [id])
   callLogs   LeadCallLog[]
 
+  @@index([adId])
   @@map("leads")
+}
+
+// Instagram reklamasidan (Direct'ga yozish tugmasi) kelgan suhbat boshlovchisi: qaysi reklama ekanini keyin lid yaratilganda ishlatamiz. Munosabatsiz (FK yo'q)
+model IgReferral {
+  id        Int      @id @default(autoincrement())
+  igUserId  String   @unique
+  adId      String
+  adTitle   String?
+  source    String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("ig_referrals")
 }
 
 model LeadCallLog {
@@ -809,3 +827,51 @@ model Receipt {
 
 
 
+
+// Marketing (SMM): Instagram post qoralamalari va joylash jurnali. Munosabatsiz (FK yo'q), ismlar nusxalab saqlanadi
+model SocialPost {
+  id             Int       @id @default(autoincrement())
+  companyId      Int
+  createdById    Int
+  createdByName  String?
+  approvedById   Int?
+  approvedByName String?
+  format         String    @default("IMAGE") // IMAGE | REELS | CAROUSEL | STORIES
+  caption        String    @default("")
+  mediaUrl       String?   // nisbiy yo'l: /api/uploads/marketing/... yoki /api/uploads/branches/...
+  mediaUrls      String?   // faqat CAROUSEL: fayl yo'llari JSON ro'yxati (2-10 ta); mediaUrl = birinchisi
+  status         String    @default("draft") // draft | scheduled | publishing | published | failed | needs_check
+  scheduledAt    DateTime?
+  approvedAt     DateTime?
+  publishedAt    DateTime?
+  igMediaId      String?
+  permalink      String?
+  error          String?
+  source         String    @default("manual") // manual | ai
+  ideaTitle      String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([status, scheduledAt])
+  @@map("social_posts")
+}
+
+// Marketing (targetolog): reklamani boshqarish amallari jurnali (pauza, byudjet, nusxa, test reklama). Munosabatsiz (FK yo'q)
+model AdAction {
+  id         Int      @id @default(autoincrement())
+  companyId  Int
+  userId     Int
+  userName   String?
+  action     String   // status | budget | duplicate | test_ad
+  level      String?  // campaign | adset | ad
+  targetId   String
+  targetName String?
+  beforeData Json?
+  afterData  Json?
+  ok         Boolean  @default(true)
+  error      String?
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@map("ad_actions")
+}

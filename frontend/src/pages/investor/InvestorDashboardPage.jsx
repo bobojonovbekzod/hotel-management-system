@@ -119,6 +119,14 @@ export default function InvestorDashboardPage() {
       shadow: 'rgba(74, 0, 224, 0.4)',
     },
     {
+      label: 'Perechisleniya',
+      value: (metrics.revenueByMethod?.perechisleniya || 0).toLocaleString('ru-RU'),
+      unit: "so'm",
+      icon: CreditCard,
+      gradient: 'linear-gradient(135deg, #1e3a8a 0%, #3b82f6 100%)',
+      shadow: 'rgba(30, 58, 138, 0.4)',
+    },
+    {
       label: 'Xarajat oylik',
       value: (metrics.totalExpenses || 0).toLocaleString('ru-RU'),
       unit: "so'm",
@@ -144,6 +152,7 @@ export default function InvestorDashboardPage() {
     { name: 'QrCode', value: metrics.revenueByMethod?.qrcode || 0, color: '#F7971E' },
     { name: 'Terminal', value: metrics.revenueByMethod?.card || 0, color: '#10b981' },
     { name: 'Kartadan kartaga', value: metrics.revenueByMethod?.transfer || 0, color: '#8b5cf6' },
+    { name: 'Perechisleniya', value: metrics.revenueByMethod?.perechisleniya || 0, color: '#6366f1' },
   ].filter(item => item.value > 0);
 
   // Tushum vs Chiqim taqsimoti

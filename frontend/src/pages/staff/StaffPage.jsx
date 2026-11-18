@@ -13,6 +13,7 @@ const roleConfig = {
   admin: { label: 'Admin', icon: UserCog, color: 'text-primary-400 bg-primary-500/10 border-primary-500/20' },
   operator: { label: 'Call Operator', icon: Headset, color: 'text-cyan-500 bg-cyan-500/10 border-cyan-500/20' },
   hr: { label: 'HR Menejer', icon: Users, color: 'text-pink-400 bg-pink-500/10 border-pink-500/20' },
+  marketer: { label: 'Marketolog', icon: UserCheck, color: 'text-pink-400 bg-pink-500/10 border-pink-500/20' },
   investor: { label: 'Investor', icon: UserCheck, color: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20' },
   cleaner: { label: 'Tozalik xodimi', icon: User, color: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20' },
 };
@@ -71,14 +72,6 @@ export default function StaffPage() {
     try {
       const res = await api.get('/branches');
       setBranches(res.data.data);
-    } catch { }
-  };
-
-  const fetchDevices = async () => {
-    try {
-      const res = await api.get('/devices');
-      setDevices(res.data.data);
-      if (res.data.data.length > 0) setSelectedDevice(res.data.data[0].id);
     } catch { }
   };
 
@@ -422,15 +415,15 @@ export default function StaffPage() {
                 {/* Branch (owner/supervisor only) */}
                 {['owner', 'supervisor', 'hr'].includes(user?.role) && (
                   <div>
-                    <label className="label">Filial {['operator', 'hr'].includes(form.role) ? '(Ixtiyoriy / Barcha filiallar)' : '*'}</label>
+                    <label className="label">Filial {['operator', 'hr', 'marketer'].includes(form.role) ? '(Ixtiyoriy / Barcha filiallar)' : '*'}</label>
                     <select
                       id="staff-branch"
                       className="input-field"
                       value={form.branchId}
                       onChange={(e) => setForm({ ...form, branchId: e.target.value })}
-                      required={!['operator', 'hr'].includes(form.role)}
+                      required={!['operator', 'hr', 'marketer'].includes(form.role)}
                     >
-                      <option value="">{['operator', 'hr'].includes(form.role) ? 'Barcha filiallar (Kompaniya miqyosida)' : 'Filial tanlang'}</option>
+                      <option value="">{['operator', 'hr', 'marketer'].includes(form.role) ? 'Barcha filiallar (Kompaniya miqyosida)' : 'Filial tanlang'}</option>
                       {branches.map((b) => (
                         <option key={b.id} value={b.id}>{b.name}</option>
                       ))}

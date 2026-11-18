@@ -1,11 +1,17 @@
 const TelegramBot = require('node-telegram-bot-api');
 const { query } = require('./db');
+const { paymentLabel } = require('./paymentMethods');
+const { getCashBalance } = require('./balance');
 require('dotenv').config();
 
 const token = process.env.TELEGRAM_BOT_TOKEN;
 const publicUrl = process.env.PUBLIC_URL || 'https://hotelbase.uz/kitchen';
 
 let bot = null;
+
+// Moliyaviy hisobotni faqat shu Telegram chat ID'lar oladi (vergul bilan: OWNER_CHAT_IDS=123,456)
+const OWNER_CHAT_IDS = (process.env.OWNER_CHAT_IDS || '').split(',').map(id => id.trim()).filter(Boolean);
+const isOwnerChat = (chatId) => OWNER_CHAT_IDS.includes(String(chatId));
 
 function formatMoney(num) {
   return new Intl.NumberFormat('uz-UZ').format(Math.round(num || 0)) + " so'm";
@@ -84,41 +90,41 @@ Ushbu bot oshxona faoliyatini to'liq avtomatlashtirish uchun xizmat qiladi:
 
     // Handle /balans or button callback
     async function sendBalanceReport(chatId) {
+      if (!isOwnerChat(chatId)) {
+        console.warn(`[BOT] Ruxsatsiz balans so'rovi: chat ${chatId}`);
+        bot.sendMessage(chatId, `🔒 Bu hisobot faqat Biznes Egasi uchun.\n\nSizning Telegram ID: <code>${chatId}</code>\n(Egasi bo'lsangiz, shu raqamni administratorga yuboring.)`, { parse_mode: 'HTML' });
+        return;
+      }
       try {
-        const supplyRes = await query(`SELECT COALESCE(SUM(total_cost), 0) as total FROM supplies`);
-        const payoutRes = await query(`SELECT COALESCE(SUM(amount), 0) as total FROM payouts WHERE status = 'confirmed'`);
+        const balance = await getCashBalance();
         const todayRes = await query(`
-          SELECT 
-            COALESCE(SUM(total_amount), 0) as total,
-            COALESCE(SUM(CASE WHEN payment_method = 'cash' THEN total_amount ELSE 0 END), 0) as cash,
-            COALESCE(SUM(CASE WHEN payment_method = 'card' THEN total_amount ELSE 0 END), 0) as card,
-            COUNT(*) as orders_cnt
+          SELECT payment_method, COALESCE(SUM(total_amount), 0) as total, COUNT(*) as orders_cnt
           FROM orders
           WHERE DATE(created_at AT TIME ZONE 'Asia/Tashkent') = DATE(NOW() AT TIME ZONE 'Asia/Tashkent')
+          GROUP BY payment_method
         `);
-        const stockRes = await query(`SELECT COUNT(*) as low FROM products WHERE stock_quantity <= 5 AND is_active = TRUE`);
+        const stockRes = await query(`SELECT COUNT(*) as low FROM products WHERE stock_quantity <= 5 AND is_active = TRUE AND track_stock`);
 
-        const totalSupplied = parseFloat(supplyRes.rows[0].total);
-        const totalPayouts = parseFloat(payoutRes.rows[0].total);
-        const balanceOwed = totalSupplied - totalPayouts;
-        const todayTotal = parseFloat(todayRes.rows[0].total);
-        const todayCash = parseFloat(todayRes.rows[0].cash);
-        const todayCard = parseFloat(todayRes.rows[0].card);
-        const ordersCount = parseInt(todayRes.rows[0].orders_cnt);
+        const todayTotal = todayRes.rows.reduce((s, r) => s + parseFloat(r.total), 0);
+        const ordersCount = todayRes.rows.reduce((s, r) => s + parseInt(r.orders_cnt), 0);
+        const methodLines = todayRes.rows
+          .map(r => `• ${paymentLabel(r.payment_method)}: ${formatMoney(r.total)} (${r.orders_cnt} ta)`)
+          .join('\n') || '• Bugun savdo bo\'lmagan';
 
         const report = 
 `📊 <b>YUNUSOBOD FAMILY OSHXONA — HISOBOT</b>
 🗓 <i>Sana: ${new Date().toLocaleDateString('uz-UZ')}</i>
 
-💰 <b>HISOB-KITOB BALANSI:</b>
-• Jami topshirilgan tovar: <b>${formatMoney(totalSupplied)}</b>
-• Sotuvchidan qabul qilingan: <b>${formatMoney(totalPayouts)}</b>
-• ⚠️ <b>Sotuvchi qoldig'i (Egasiga to'lashi lozim):</b> <code>${formatMoney(balanceOwed)}</code>
+💵 <b>KASSA (NAQD):</b>
+• Naqd savdo: <b>${formatMoney(balance.cash_sales)}</b>
+• Kassadan xarajatlar: <b>${formatMoney(balance.total_expenses)}</b>
+• Owner olib ketgan: <b>${formatMoney(balance.total_payouts)}</b>
+• <b>Kassada bo'lishi kerak:</b> <code>${formatMoney(balance.cash_in_register)}</code>
+• Ownerga to'g'ridan-to'g'ri tushgan (terminal, QR, karta): <b>${formatMoney(balance.owner_direct_sales)}</b>
 
 🍳 <b>BUGUNGI SAVDO (KASSA):</b>
 • Jami savdo: <b>${formatMoney(todayTotal)}</b> (${ordersCount} ta chek)
-• 💵 Naqd: ${formatMoney(todayCash)}
-• 💳 Karta: ${formatMoney(todayCard)}
+${methodLines}
 
 📦 <b>OMBOR HOLATI:</b>
 • Kam qolgan mahsulotlar (<= 5 dona): <b>${stockRes.rows[0].low} ta</b>`;

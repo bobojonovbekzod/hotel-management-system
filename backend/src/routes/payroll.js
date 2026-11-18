@@ -259,7 +259,14 @@ router.get('/', authenticate, authorize('owner', 'director'), async (req, res) =
       const totalBonuses = userTx.bonus;
       const totalPaid = userTx.salary_payment;
 
-      const totalPayable = roundSalary(baseSalary + kpiEarnings + totalBonuses - totalAdvances - totalPenalties - totalPaid);
+      let totalPayable = roundSalary(baseSalary + kpiEarnings + totalBonuses - totalAdvances - totalPenalties - totalPaid);
+      let totalEarned = roundSalary(baseSalary + kpiEarnings + totalBonuses - totalPenalties);
+
+      // Direktor oyligini o'zi yozadi: hisoblangandan ortig'i ham uning oyligi sanaladi, qarz emas
+      if (user.role === 'director' && totalPayable < 0) {
+        totalEarned = roundSalary(totalEarned - totalPayable);
+        totalPayable = 0;
+      }
 
       const hasWorkInBranch = dayShifts > 0 || nightShifts > 0 || attendances > 0 || (cleaningMap[user.id] || 0) > 0 || (totalAdvances+totalPenalties+totalBonuses+totalPaid) > 0;
 
@@ -305,6 +312,7 @@ router.get('/', authenticate, authorize('owner', 'director'), async (req, res) =
           totalBonuses,
           totalPaid,
           totalPayable,
+          totalEarned,
           advanceDates: txDatesMap[user.id]?.advanceDates || [],
           salaryPaymentDates: txDatesMap[user.id]?.salaryPaymentDates || []
         }
@@ -497,6 +505,9 @@ router.get('/director-kpi', authenticate, authorize('owner'), async (req, res) =
 router.get('/:userId', authenticate, async (req, res) => {
   try {
     const userId = parseInt(req.params.userId);
+    if (userId !== req.user.id && !['owner', 'director', 'supervisor', 'superadmin'].includes(req.user.role)) {
+      return res.status(403).json({ success: false, message: "Bu ma'lumotni ko'rishga ruxsat yo'q." });
+    }
     const user = await prisma.user.findUnique({ where: { id: userId } });
     
     if (!user || user.companyId !== req.user.companyId) {
@@ -596,7 +607,8 @@ router.post('/', authenticate, async (req, res) => {
 
     // DIRECTOR PERMISSION CHECK
     if (req.user.role === 'director') {
-      if (['owner', 'director'].includes(user.role)) {
+      // Direktor o'ziga hamma turni yoza oladi, boshqa direktor va ownerga yo'q
+      if (['owner', 'director'].includes(user.role) && user.id !== req.user.id) {
         return res.status(403).json({ success: false, message: 'Siz faqat o\'zingizga biriktirilgan xodimlarga moliyaviy operatsiya bajara olasiz.' });
       }
       if (user.branchId !== req.user.branchId) {
@@ -620,7 +632,7 @@ router.post('/', authenticate, async (req, res) => {
         adminId: req.user.id,
         type,
         amount: parseFloat(amount),
-        description,
+        description: typeof description === 'string' ? description.trim().slice(0, 500) || null : null,
         date: effectiveDate
       }
     });

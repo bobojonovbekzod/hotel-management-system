@@ -68,7 +68,8 @@ export default function EditPaymentModal({ isOpen, onClose, transaction, onUpdat
               <option value="cash">Naqd</option>
               <option value="terminal">Terminal</option>
               <option value="qrcode">QR Kod</option>
-              <option value="transfer">Ko'chirma (Perechisleniye)</option>
+              <option value="transfer">Kartadan kartaga</option>
+              <option value="perechisleniya">Perechisleniya</option>
             </select>
             <p className="text-xs text-slate-500">Bu summani qaysi kassa turiga (Naqd, Terminal) tushishini o'zgartiradi.</p>
           </div>

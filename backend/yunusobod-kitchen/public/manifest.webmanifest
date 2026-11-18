@@ -1,0 +1,17 @@
+{
+  "name": "Yunusobod Family Oshxona",
+  "short_name": "Oshxona",
+  "description": "Yunusobod Family Hotel oshxona kassasi va hisob-kitobi",
+  "start_url": "/kitchen/",
+  "scope": "/kitchen/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f8fafc",
+  "theme_color": "#10B981",
+  "lang": "uz",
+  "icons": [
+    { "src": "/kitchen/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/kitchen/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/kitchen/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

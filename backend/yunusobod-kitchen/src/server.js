@@ -13,6 +13,8 @@ const suppliesRoutes = require('./routes/supplies');
 const ordersRoutes = require('./routes/orders');
 const payoutsRoutes = require('./routes/payouts');
 const statsRoutes = require('./routes/stats');
+const cashRoutes = require('./routes/cash');
+const { requireKitchenAuth } = require('./middleware/auth');
 
 const app = express();
 const PORT = process.env.PORT || 5008;
@@ -38,12 +40,16 @@ app.use('/uploads', express.static(uploadDir));
 app.use('/kitchen/uploads', express.static(uploadDir));
 
 // API Routes
+// Login'dan tashqari barcha API so'rovlari token talab qiladi
+app.use(['/api', '/kitchen/api'], requireKitchenAuth);
+
 app.use('/api/auth', authRoutes);
 app.use('/api/products', productsRoutes);
 app.use('/api/supplies', suppliesRoutes);
 app.use('/api/orders', ordersRoutes);
 app.use('/api/payouts', payoutsRoutes);
 app.use('/api/stats', statsRoutes);
+app.use('/api/cash', cashRoutes);
 
 // Also mount routes under /kitchen/api for reverse proxy safety
 app.use('/kitchen/api/auth', authRoutes);
@@ -52,6 +58,7 @@ app.use('/kitchen/api/supplies', suppliesRoutes);
 app.use('/kitchen/api/orders', ordersRoutes);
 app.use('/kitchen/api/payouts', payoutsRoutes);
 app.use('/kitchen/api/stats', statsRoutes);
+app.use('/kitchen/api/cash', cashRoutes);
 
 // Health check
 app.get('/health', (req, res) => {

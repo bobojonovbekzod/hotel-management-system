@@ -254,7 +254,7 @@ export default function FrontDeskPage() {
                       }
                     }
 
-                    const status = statusConfig[statusKey];
+                    const status = statusConfig[statusKey] || statusConfig.maintenance;
                     const Icon = status.icon;
 
                     const roomActiveBookingsCount = activeBookings.filter(b => b.roomId === room.id).length;
@@ -270,7 +270,7 @@ export default function FrontDeskPage() {
                         <Icon size={40} className={`mb-3 ${statusKey === 'available' ? 'text-green-500' : statusKey === 'overstay' ? 'text-red-500' : statusKey === 'reserved' ? 'text-orange-400' : statusKey === 'occupied' ? 'text-blue-400' : statusKey === 'cleaning' ? 'text-yellow-600' : 'text-slate-600'}`} />
                         <span className="text-2xl font-black text-slate-900">{room.roomNumber}</span>
                         <span className="text-xs font-medium text-slate-600 mt-1 capitalize">
-                          {isPartiallyOccupied ? `${roomActiveBookingsCount}/${room.capacity || 2} band` : room.roomType.replace('_', ' ')}
+                          {isPartiallyOccupied ? `${roomActiveBookingsCount}/${room.capacity || 2} band` : (room.roomType || '').replace('_', ' ')}
                         </span>
                       </button>
                     );
