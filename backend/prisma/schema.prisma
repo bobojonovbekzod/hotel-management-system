@@ -875,3 +875,19 @@ model AdAction {
   @@index([createdAt])
   @@map("ad_actions")
 }
+
+// Investor Profit jadvali: har oy uchun "Olindi/olinmadi" holati va izoh
+model InvestorProfitStatus {
+  id          Int      @id @default(autoincrement())
+  companyId   Int
+  branchKey   String   // filial ID (masalan "5") yoki "all"
+  monthKey    String   // "YYYY-MM"
+  isPaid      Boolean  @default(false)
+  comment     String   @default("")
+  updatedById Int?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([companyId, branchKey, monthKey])
+  @@map("investor_profit_statuses")
+}

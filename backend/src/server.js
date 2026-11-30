@@ -325,4 +325,5 @@ server.listen(PORT, '0.0.0.0', async () => {
   require('./cron/socialPublisher')();
   require('./cron/marketingReport')();
   require('./cron/metaLeadsSync')(io);
+  require('./cron/staffBirthdaySms')();
 });

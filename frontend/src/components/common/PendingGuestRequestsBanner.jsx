@@ -68,22 +68,24 @@ export default function PendingGuestRequestsBanner() {
     }
   };
 
+  const isBannerRole = Boolean(user && ['admin', 'director'].includes(user.role));
+
   const fetchPendingGuestRequests = async (isRealtime = false) => {
-    if (!user) return;
-    const allowedRoles = ['admin', 'supervisor', 'director', 'owner', 'superadmin'];
-    if (!allowedRoles.includes(user.role)) return;
+    if (!isBannerRole) return;
 
     try {
       const params = {
         status: 'pending'
       };
-      if (user.branchId && user.role !== 'owner' && user.role !== 'superadmin') {
+      if (user.branchId) {
         params.branchId = user.branchId;
       }
 
       const res = await api.get('/guest-requests/admin/requests', { params });
       if (res.data?.success) {
-        const list = (res.data.data || []).filter(r => r.status === 'pending');
+        const list = (res.data.data || []).filter(
+          (r) => r.status === 'pending' && (!user.branchId || r.branchId === user.branchId)
+        );
         setPendingRequests(list);
 
         if (!isFirstLoadRef.current && isRealtime) {
@@ -106,12 +108,17 @@ export default function PendingGuestRequestsBanner() {
   };
 
   useEffect(() => {
+    if (!isBannerRole) {
+      setPendingRequests([]);
+      return;
+    }
+
     fetchPendingGuestRequests();
 
     // 1. Real-time WebSocket connection
     const socket = io();
     socket.on('new_guest_request', (data) => {
-      const isMyBranch = !user?.branchId || user?.role === 'owner' || user?.role === 'superadmin' || data?.branchId === user.branchId;
+      const isMyBranch = user?.branchId && data?.branchId === user.branchId;
       if (isMyBranch) {
         fetchPendingGuestRequests(true);
       }
@@ -129,7 +136,9 @@ export default function PendingGuestRequestsBanner() {
       socket.disconnect();
       window.removeEventListener('focus', handleFocus);
     };
-  }, [user?.id, user?.branchId]);
+  }, [user?.id, user?.role, user?.branchId]);
+
+  if (!isBannerRole) return null;
 
   // If currently on the dedicated guest requests page, hide banner to avoid visual duplication
   if (location.pathname === '/admin/guest-requests') {
@@ -181,12 +190,15 @@ export default function PendingGuestRequestsBanner() {
 
   const categoryIcons = {
     housekeeping: '🧹 Tozalash',
+    maintenance: '🔧 Texnik nosozlik',
     amenities: '🧴 Sochiq / Buyumlar',
+    dining: '🍽️ Ovqat / Choy',
     ac_heating: '❄️ Konditsioner',
     plumbing: '🔧 Suv / Santexnika',
     water: '💧 Ichimlik suvi',
     tv: '📺 Televizor',
     chat: '💬 Xabar / Savol',
+    general: '🛎️ Umumiy so‘rov',
     other: '🛎️ So‘rov'
   };
 

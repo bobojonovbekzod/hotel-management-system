@@ -16,11 +16,22 @@ function cleanMetaVal(str, fallback = '') {
   return str.trim();
 }
 
+function normalizePhone(val) {
+  if (!val) return '';
+  let cleaned = String(val).replace(/[^\d+]/g, '');
+  if (!cleaned) return '';
+  if (cleaned.startsWith('+')) return cleaned;
+  if (cleaned.startsWith('998') && cleaned.length === 12) return '+' + cleaned;
+  if (cleaned.length === 9) return '+998' + cleaned;
+  return '+' + cleaned;
+}
+
 function parseMetaFieldData(fieldData = [], { allowTestDummy = true } = {}) {
   let firstName = '';
   let lastName = '';
   let extractedName = '';
   let extractedPhone = '';
+  let fallbackPhone = '';
   let extractedCity = '';
   const extraNotes = [];
   let isTestDummy = false;
@@ -31,22 +42,25 @@ function parseMetaFieldData(fieldData = [], { allowTestDummy = true } = {}) {
       isTestDummy = true;
     }
     const lowerName = (field.name || '').toLowerCase();
+    const lowerVal = rawVal.toLowerCase();
 
+    // 1. Ism
     if (lowerName === 'first_name') {
       firstName = cleanMetaVal(rawVal, '');
     } else if (lowerName === 'last_name') {
       lastName = cleanMetaVal(rawVal, '');
     } else if (lowerName.includes('ism') || lowerName.includes('name') || lowerName.includes('full_name')) {
       if (!extractedName) extractedName = cleanMetaVal(rawVal, 'Meta Mijoz');
-    } else if (
-      lowerName.includes('telefon') ||
-      lowerName.includes('phone') ||
-      lowerName.includes('raqam') ||
-      lowerName.includes('bog\'lanish') ||
-      lowerName.includes('tel')
-    ) {
-      if (!extractedPhone) extractedPhone = cleanMetaVal(rawVal, '+998901234567');
-    } else if (
+    }
+    // 2. Telefon (typed_phone birinchi navbatda, avtomatik phone_number zaxirada)
+    else if (lowerName.includes('typed_phone') || lowerName.includes('telefon')) {
+      extractedPhone = cleanMetaVal(rawVal, '');
+    } else if (lowerName.includes('phone') || lowerName.includes('raqam') || lowerName.includes('tel')) {
+      fallbackPhone = cleanMetaVal(rawVal, '');
+    }
+    // 3. Shahar / Hudud / q3
+    else if (
+      lowerName === 'q3' ||
       lowerName.includes('shaxar') ||
       lowerName.includes('shahar') ||
       lowerName.includes('filial') ||
@@ -54,8 +68,16 @@ function parseMetaFieldData(fieldData = [], { allowTestDummy = true } = {}) {
       lowerName.includes('region') ||
       lowerName.includes('hudud')
     ) {
-      extractedCity = cleanMetaVal(rawVal, 'Toshkent');
-      extraNotes.push(`Filial/Shahar: ${extractedCity}`);
+      if (lowerVal.includes('q3_o1') || lowerVal.includes('toshkent')) {
+        extractedCity = 'Toshkent';
+      } else if (lowerVal.includes('q3_o2') || lowerVal.includes('samarqand')) {
+        extractedCity = 'Samarqand';
+      } else if (lowerVal.includes('q3_o3') || lowerVal.includes('buxoro')) {
+        extractedCity = 'Buxoro';
+      } else {
+        extractedCity = cleanMetaVal(rawVal, 'Toshkent');
+      }
+      extraNotes.push(`Tanlangan shahar: ${extractedCity}`);
     } else if (rawVal) {
       extraNotes.push(`${field.name}: ${cleanMetaVal(rawVal, '')}`);
     }
@@ -65,11 +87,13 @@ function parseMetaFieldData(fieldData = [], { allowTestDummy = true } = {}) {
     extractedName = [firstName, lastName].filter(Boolean).join(' ').trim();
   }
 
+  const finalPhone = normalizePhone(extractedPhone) || normalizePhone(fallbackPhone) || '+998901234567';
+
   if (isTestDummy && !allowTestDummy) return null;
 
   return {
     name: extractedName || 'Meta Mijoz',
-    phone: extractedPhone || '+998901234567',
+    phone: finalPhone,
     region: extractedCity || 'Toshkent',
     notes: extraNotes.join('\n'),
     isTestDummy

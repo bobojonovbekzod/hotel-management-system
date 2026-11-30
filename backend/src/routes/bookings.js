@@ -105,6 +105,48 @@ function sanitizeCheckOutDate(checkIn, checkOutExpected) {
   return outDate;
 }
 
+// Hech qachon yopilgan smenaga kirim/bron yozmaslik uchun faqat status === 'active' bo'lgan smenani qaytaradi
+async function resolveActiveShiftId(user, branchId, candidateShiftId = null) {
+  const targetBranchId = branchId ? parseInt(branchId) : (user?.branchId || null);
+
+  if (candidateShiftId) {
+    const candidate = await prisma.shift.findFirst({
+      where: {
+        id: parseInt(candidateShiftId),
+        status: 'active',
+        ...(targetBranchId ? { branchId: targetBranchId } : {}),
+        ...(user?.role === 'admin' ? { adminId: user.id } : {})
+      },
+      select: { id: true }
+    });
+    if (candidate) return candidate.id;
+  }
+
+  if (user?.id) {
+    const ownActive = await prisma.shift.findFirst({
+      where: {
+        adminId: user.id,
+        status: 'active',
+        ...(targetBranchId ? { branchId: targetBranchId } : {})
+      },
+      orderBy: { startTime: 'desc' },
+      select: { id: true }
+    });
+    if (ownActive) return ownActive.id;
+  }
+
+  if (targetBranchId && user?.role !== 'admin') {
+    const branchActive = await prisma.shift.findFirst({
+      where: { branchId: targetBranchId, status: 'active' },
+      orderBy: { startTime: 'desc' },
+      select: { id: true }
+    });
+    if (branchActive) return branchActive.id;
+  }
+
+  return null;
+}
+
 // POST /api/bookings - Yangi bron (Check-in)
 router.post('/', authenticate, authorize('admin', 'director', 'owner'), async (req, res) => {
   try {
@@ -113,10 +155,6 @@ router.post('/', authenticate, authorize('admin', 'director', 'owner'), async (r
       primaryGuest, additionalGuests, payments, bookingType, monthlyFee, rentEntireRoom
     } = req.body;
 
-    if (req.user.role === 'admin' && !shiftId) {
-      return res.status(403).json({ success: false, message: 'Avval smena boshlang!' });
-    }
-
     if ((payments || []).some(p => parseFloat(p.amount) > 0 && !['cash', 'terminal', 'qrcode', 'transfer', 'perechisleniya'].includes(p.method))) {
       return res.status(400).json({ success: false, message: "To'lov usulini tanlang" });
     }
@@ -124,6 +162,11 @@ router.post('/', authenticate, authorize('admin', 'director', 'owner'), async (r
     // Xonani tekshirish
     const room = await prisma.room.findUnique({ where: { id: parseInt(roomId) } });
     if (!room) return res.status(404).json({ success: false, message: 'Xona topilmadi.' });
+
+    const activeShiftId = await resolveActiveShiftId(req.user, req.user.branchId || room.branchId, shiftId);
+    if (req.user.role === 'admin' && !activeShiftId) {
+      return res.status(403).json({ success: false, message: 'Avval smena boshlang!' });
+    }
 
     // Active bronlar sonini tekshirish
     const activeCount = await prisma.booking.count({
@@ -242,7 +285,7 @@ router.post('/', authenticate, authorize('admin', 'director', 'owner'), async (r
         roomId: parseInt(roomId),
         primaryGuestId: createdGuest.id,
         adminId: req.user.id,
-        shiftId: shiftId ? parseInt(shiftId) : null,
+        shiftId: activeShiftId,
         checkIn: new Date(checkIn),
         checkOutExpected: sanitizeCheckOutDate(checkIn, checkOutExpected),
         totalPrice: parseFloat(totalPrice),
@@ -263,7 +306,7 @@ router.post('/', authenticate, authorize('admin', 'director', 'owner'), async (r
             bookingId: booking.id,
             amount: parseFloat(p.amount),
             method: p.method,
-            shiftId: shiftId ? parseInt(shiftId) : null,
+            shiftId: activeShiftId,
             periodStart: p.periodStart ? new Date(p.periodStart) : null,
             periodEnd: p.periodEnd ? new Date(p.periodEnd) : null,
           }
@@ -295,17 +338,17 @@ router.post('/', authenticate, authorize('admin', 'director', 'owner'), async (r
 
 
     // Smenaga tushum qo'shish
-    if (shiftId && totalPaid > 0) {
+    if (activeShiftId && totalPaid > 0) {
       await prisma.shift.update({
-        where: { id: parseInt(shiftId) },
+        where: { id: activeShiftId },
         data: {
           totalIncome: { increment: totalPaid },
           totalBookings: { increment: 1 },
         },
       });
-    } else if (shiftId) {
+    } else if (activeShiftId) {
       await prisma.shift.update({
-        where: { id: parseInt(shiftId) },
+        where: { id: activeShiftId },
         data: {
           totalBookings: { increment: 1 },
         },
@@ -411,6 +454,11 @@ router.post('/reserve', authenticate, authorize('admin', 'director', 'owner'), a
       return res.status(404).json({ success: false, message: 'Xona topilmadi.' });
     }
 
+    const validShiftId = await resolveActiveShiftId(req.user, req.user.branchId || room.branchId, shiftId || currentShiftId);
+    if (parseFloat(advanceAmount) > 0 && req.user.role === 'admin' && !validShiftId) {
+      return res.status(403).json({ success: false, message: 'Avval smena boshlang!' });
+    }
+
     const booking = await prisma.booking.create({
       data: {
         companyId: req.user.companyId,
@@ -418,7 +466,7 @@ router.post('/reserve', authenticate, authorize('admin', 'director', 'owner'), a
         roomId: parseInt(roomId),
         primaryGuestId: guest.id,
         adminId: req.user.id,
-        shiftId: shiftId ? parseInt(shiftId) : null,
+        shiftId: validShiftId,
         checkIn: new Date(checkIn),
         checkOutExpected: sanitizeCheckOutDate(checkIn, checkOutExpected),
         totalPrice: parseFloat(totalPrice),
@@ -437,14 +485,14 @@ router.post('/reserve', authenticate, authorize('admin', 'director', 'owner'), a
           bookingId: booking.id,
           amount: parseFloat(advanceAmount),
           method: paymentMethod,
-          shiftId: shiftId ? parseInt(shiftId) : (currentShiftId || null),
+          shiftId: validShiftId,
           type: 'advance'
         }
       });
 
-      if (shiftId || currentShiftId) {
+      if (validShiftId) {
         await prisma.shift.update({
-          where: { id: parseInt(shiftId || currentShiftId) },
+          where: { id: validShiftId },
           data: { totalIncome: { increment: parseFloat(advanceAmount) } }
         });
       }
@@ -813,12 +861,9 @@ router.put('/:id/transfer', authenticate, authorize('admin', 'director', 'owner'
     });
 
     if (extraAmount > 0) {
-      let activeShiftId = req.body.shiftId ? parseInt(req.body.shiftId) : null;
-      if (!activeShiftId) {
-        const activeShift = await prisma.shift.findFirst({
-          where: { branchId: booking.branchId, status: 'active' }
-        });
-        activeShiftId = activeShift ? activeShift.id : booking.shiftId;
+      const activeShiftId = await resolveActiveShiftId(req.user, booking.branchId, req.body.shiftId);
+      if (req.user.role === 'admin' && !activeShiftId) {
+        return res.status(403).json({ success: false, message: 'Avval smena boshlang!' });
       }
 
       await prisma.payment.create({
@@ -826,7 +871,7 @@ router.put('/:id/transfer', authenticate, authorize('admin', 'director', 'owner'
           bookingId,
           amount: extraAmount,
           method: req.body.paymentMethod || 'cash',
-          shiftId: activeShiftId || null,
+          shiftId: activeShiftId,
           description: "Xona almashtirish qo'shimcha to'lovi"
         }
       });
@@ -1276,14 +1321,14 @@ router.put('/:id/extend', authenticate, authorize('admin', 'director', 'owner'),
           bookingId,
           amount: extraPayment,
           method: paymentMethod || 'cash',
-          shiftId: currentShiftId || booking.shiftId,
+          shiftId: currentShiftId,
           description: "Muddatni uzaytirish to'lovi"
         }
       });
 
-      if (currentShiftId || booking.shiftId) {
+      if (currentShiftId) {
         await prisma.shift.update({
-          where: { id: currentShiftId || booking.shiftId },
+          where: { id: currentShiftId },
           data: { totalIncome: { increment: extraPayment } }
         });
       }

@@ -263,6 +263,14 @@ export default function FinancePage() {
       sheet2Rows.push(['= НАКД (Kassaga naqd tushgan tushum)', ...r.months, r.total, `${r.sharePercent}%`]);
     }
     sheet2Rows.push([]);
+    const mgmtByMonth = Array.isArray(cm.managementFeeByMonth)
+      ? cm.managementFeeByMonth
+      : (cm.totalIncomeByMonth || Array(12).fill(0)).map((inc, idx) => {
+          const net = inc - ((cm.totalExpenseByMonth && cm.totalExpenseByMonth[idx]) || 0);
+          return net > 0 ? Math.round(net * 0.15) : 0;
+        });
+    const mgmtTotal = mgmtByMonth.reduce((a, b) => a + b, 0);
+    sheet2Rows.push(['Управляющая компания (Boshqaruv kompaniyasi — 15%)', ...mgmtByMonth, mgmtTotal, '15% (Sof foyda)']);
     for (const r of cm.expenseRows) {
       if (hideZeroRows && r.total === 0) continue;
       sheet2Rows.push([r.name, ...r.months, r.total, `${r.sharePercent}%`]);
@@ -320,17 +328,168 @@ export default function FinancePage() {
   const activePnlSeries = pnlMode === 'accrual' ? pnl?.accrualBasis : pnl?.cashBasis;
   const bs = reportData?.balanceSheet;
 
+  const pnlKpi = useMemo(() => {
+    if (!activePnlSeries) return null;
+    const idx = selectedMonth === 'all' ? null : Number(selectedMonth) - 1;
+    const revenue = idx === null ? activePnlSeries.totalRevenue : (activePnlSeries.revenueByMonth[idx] || 0);
+    const cogs = idx === null ? activePnlSeries.totalCogs : (activePnlSeries.totalCogsByMonth[idx] || 0);
+    const grossProfit = idx === null ? activePnlSeries.totalGrossProfit : (activePnlSeries.grossProfitByMonth[idx] || 0);
+    const opex = idx === null ? activePnlSeries.totalOpex : (activePnlSeries.opexByMonth[idx] || 0);
+    const ebitda = idx === null ? activePnlSeries.totalEbitda : (activePnlSeries.ebitdaByMonth[idx] || 0);
+    const tax = idx === null ? activePnlSeries.totalTax : (activePnlSeries.totalTaxByMonth[idx] || 0);
+    const netProfit = idx === null ? activePnlSeries.totalNetProfit : (activePnlSeries.netProfitByMonth[idx] || 0);
+    const pct = (num) => (revenue > 0 ? Number(((num / revenue) * 100).toFixed(1)) : 0);
+    return {
+      revenue,
+      cogs,
+      grossProfit,
+      grossMarginPercent: pct(grossProfit),
+      opex,
+      ebitda,
+      ebitdaMarginPercent: pct(ebitda),
+      tax,
+      netProfit,
+      netMarginPercent: pct(netProfit)
+    };
+  }, [activePnlSeries, selectedMonth]);
+
   const selectedBranchName = useMemo(() => {
     if (selectedBranch === 'all') return 'Barcha filiallar (Konsolidatsiya)';
     if (selectedBranch === 'company') return 'Bosh ofis (Kompaniya umumiy)';
     return branches.find(b => String(b.id) === String(selectedBranch))?.name || 'Filial';
   }, [selectedBranch, branches]);
 
+  // Tanlangan oy bo'yicha ko'rsatiladigan ustun indekslari (0..11)
+  const visibleMonthIndices = useMemo(() => {
+    if (selectedMonth !== 'all' && Number(selectedMonth) >= 1 && Number(selectedMonth) <= 12) {
+      return [Number(selectedMonth) - 1];
+    }
+    return [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+  }, [selectedMonth]);
+
+  const sumVisible = (arr) => visibleMonthIndices.reduce((acc, mIdx) => acc + ((arr && arr[mIdx]) || 0), 0);
+
+  // Boshqaruv kompaniyasi daromadi (Управляющая компания — Sof foydaning 15% i)
+  const managementFeeData = useMemo(() => {
+    if (!cm) return { percent: 15, byMonth: Array(12).fill(0), total: 0 };
+    const percent = cm.managementFeePercent || 15;
+    const byMonth = Array.isArray(cm.managementFeeByMonth)
+      ? cm.managementFeeByMonth
+      : (cm.totalIncomeByMonth || Array(12).fill(0)).map((inc, idx) => {
+          const net = inc - ((cm.totalExpenseByMonth && cm.totalExpenseByMonth[idx]) || 0);
+          return net > 0 ? Math.round(net * (percent / 100)) : 0;
+        });
+    const total = byMonth.reduce((a, b) => a + b, 0);
+    return { percent, byMonth, total };
+  }, [cm]);
+
+  // Filiallar svodkasini tanlangan filial bo'yicha filtrlash
+  const displayedBm = useMemo(() => {
+    if (!bm) return null;
+    const rows = selectedBranch === 'all'
+      ? bm.rows
+      : selectedBranch === 'company'
+        ? bm.rows.filter(r => r.isCompanyRow)
+        : bm.rows.filter(r => String(r.branchId) === String(selectedBranch));
+
+    const totals = {
+      inflowMonths: Array(12).fill(0),
+      cashInflowMonths: Array(12).fill(0),
+      nonCashInflowMonths: Array(12).fill(0),
+      outflowMonths: Array(12).fill(0),
+      cashOutflowMonths: Array(12).fill(0),
+      inkassatsiyaMonths: Array(12).fill(0),
+      kassaOstatkaMonths: Array(12).fill(0),
+      netMonths: Array(12).fill(0),
+      totalInflow: 0,
+      totalCashInflow: 0,
+      totalNonCashInflow: 0,
+      totalOutflow: 0,
+      totalCashOutflow: 0,
+      totalInkassatsiya: 0,
+      totalKassaOstatka: 0,
+      totalNet: 0,
+      margin: 0
+    };
+
+    for (const r of rows) {
+      for (let m = 0; m < 12; m++) {
+        const inf = r.inflowMonths?.[m] || 0;
+        const cashInf = r.cashInflowMonths?.[m] ?? inf;
+        const nonCashInf = r.nonCashInflowMonths?.[m] ?? Math.max(0, inf - cashInf);
+        const outf = r.outflowMonths?.[m] || 0;
+        const cashOutf = r.cashOutflowMonths?.[m] ?? outf;
+        totals.inflowMonths[m] += inf;
+        totals.cashInflowMonths[m] += cashInf;
+        totals.nonCashInflowMonths[m] += nonCashInf;
+        totals.outflowMonths[m] += outf;
+        totals.cashOutflowMonths[m] += cashOutf;
+        totals.inkassatsiyaMonths[m] += (r.inkassatsiyaMonths?.[m] || 0);
+        totals.kassaOstatkaMonths[m] += (r.kassaOstatkaMonths?.[m] || 0);
+        totals.netMonths[m] += (r.netMonths?.[m] || 0);
+      }
+    }
+    totals.totalInflow = sumVisible(totals.inflowMonths);
+    totals.totalCashInflow = sumVisible(totals.cashInflowMonths);
+    totals.totalNonCashInflow = sumVisible(totals.nonCashInflowMonths);
+    totals.totalOutflow = sumVisible(totals.outflowMonths);
+    totals.totalCashOutflow = sumVisible(totals.cashOutflowMonths);
+    totals.totalInkassatsiya = sumVisible(totals.inkassatsiyaMonths);
+    totals.totalKassaOstatka = sumVisible(totals.kassaOstatkaMonths);
+    totals.totalNet = sumVisible(totals.netMonths);
+    totals.margin = totals.totalInflow > 0
+      ? Number(((totals.totalNet / totals.totalInflow) * 100).toFixed(1))
+      : 0;
+
+    return { rows, totals };
+  }, [bm, selectedBranch, visibleMonthIndices]);
+
+  // Cash Flow yuqoridagi 5 ta kartochkani tanlangan filial va oy bo'yicha darhol (0ms) hisoblash
+  const activeWs = useMemo(() => {
+    if (!displayedBm) return ws;
+    const t = displayedBm.totals;
+    const totalInflow = t.totalInflow;
+    const cashIn = t.totalCashInflow;
+    const nonCashIn = t.totalNonCashInflow;
+    const totalOutflow = t.totalOutflow;
+    const cashOut = t.totalCashOutflow;
+    const bankOut = Math.max(0, totalOutflow - cashOut);
+    const inkassatsiya = t.totalInkassatsiya;
+    const periodCashBalance = t.totalKassaOstatka;
+    const periodBankBalance = nonCashIn + inkassatsiya - bankOut;
+    const netCashFlow = totalInflow - totalOutflow;
+    return {
+      totalInflow,
+      totalOutflow,
+      inkassatsiya,
+      periodCashBalance,
+      periodBankBalance,
+      periodNonCashInflow: nonCashIn,
+      netCashFlow,
+      wallets: {
+        cash: { in: cashIn, out: cashOut },
+        bank: { in: nonCashIn, out: bankOut }
+      }
+    };
+  }, [displayedBm, ws]);
+
+  // Boshqaruv kompaniyasi daromadi (Управляющая компания — Sof foydaning 15% i) — tanlangan filial bo'yicha darhol hisoblanadi
+  const branchManagementFeeByMonth = useMemo(() => {
+    if (displayedBm) {
+      return displayedBm.totals.netMonths.map(net => (net > 0 ? Math.round(net * 0.15) : 0));
+    }
+    return managementFeeData.byMonth;
+  }, [displayedBm, managementFeeData]);
+
   const filteredExpenseRows = useMemo(() => {
     if (!cm?.expenseRows) return [];
     if (!hideZeroRows) return cm.expenseRows;
+    if (selectedMonth !== 'all' && Number(selectedMonth) >= 1 && Number(selectedMonth) <= 12) {
+      const mIdx = Number(selectedMonth) - 1;
+      return cm.expenseRows.filter(r => (r.months?.[mIdx] || 0) > 0);
+    }
     return cm.expenseRows.filter(r => r.total > 0);
-  }, [cm, hideZeroRows]);
+  }, [cm, hideZeroRows, selectedMonth]);
 
   if (loading && !reportData) {
     return (
@@ -395,11 +554,15 @@ export default function FinancePage() {
             <button
               onClick={fetchFinanceReport}
               disabled={loading}
-              className="h-10 px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 flex items-center gap-1.5 text-xs font-semibold transition-all cursor-pointer"
+              className={`h-10 px-3.5 rounded-xl border flex items-center gap-1.5 text-xs font-semibold transition-all cursor-pointer ${
+                loading
+                  ? 'border-indigo-300 bg-indigo-50 text-indigo-700'
+                  : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+              }`}
               title="Ma'lumotlarni yangilash"
             >
-              <RefreshCw size={15} className={loading ? 'animate-spin text-slate-700' : ''} />
-              <span className="hidden sm:inline">Yangilash</span>
+              <RefreshCw size={15} className={loading ? 'animate-spin text-indigo-600' : ''} />
+              <span>{loading ? "Yuklanmoqda..." : "Yangilash"}</span>
             </button>
 
             <button
@@ -413,7 +576,7 @@ export default function FinancePage() {
         </div>
 
         {/* 3 Main Navigation Tabs */}
-        <div className="mt-5 pt-4 border-t border-slate-100 flex flex-wrap items-center gap-2">
+        <div className="mt-5 pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5 p-1 bg-slate-100 border border-slate-200 rounded-xl">
             <button
               type="button"
@@ -454,16 +617,35 @@ export default function FinancePage() {
               <span>3. Balans (Aktiv va Passiv)</span>
             </button>
           </div>
+
+          {loading && (
+            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs font-semibold animate-pulse">
+              <div className="w-3.5 h-3.5 border-2 border-indigo-200 border-t-indigo-600 rounded-full animate-spin" />
+              <span>Ma'lumotlar yangilanmoqda...</span>
+            </div>
+          )}
         </div>
       </div>
 
       {/* =====================================================================
           1-TAB: CASH FLOW (PUL OQIMI VA GOOGLE SHEET JADVALLARI)
          ===================================================================== */}
-      {activeTab === 'cashflow' && ws && bm && cm && (
-        <div className="space-y-6">
+      {activeTab === 'cashflow' && activeWs && bm && cm && (
+        <div className="space-y-6 relative">
+          {/* Loading Spinner Overlay when refreshing */}
+          {loading && (
+            <div className="absolute inset-0 z-30 bg-white/50 backdrop-blur-[1px] rounded-2xl flex items-start justify-center pt-24 pointer-events-none">
+              <div className="bg-white/95 border border-indigo-200 shadow-lg rounded-2xl px-5 py-3 flex items-center gap-3">
+                <div className="w-5 h-5 border-2 border-indigo-200 border-t-indigo-600 rounded-full animate-spin" />
+                <span className="text-xs sm:text-sm font-bold text-slate-800">
+                  Hisobot ma'lumotlari yuklanmoqda...
+                </span>
+              </div>
+            </div>
+          )}
+
           {/* Hamyonlar va Davr Pul Oqimi Kartalari */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
+          <div className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5 transition-opacity duration-200 ${loading ? 'opacity-70' : 'opacity-100'}`}>
             {/* 1. Jami Kirim (Приход) */}
             <div className="bg-white rounded-xl border border-slate-200 p-4">
               <div className="flex items-center justify-between text-slate-500 text-xs font-medium">
@@ -471,11 +653,11 @@ export default function FinancePage() {
                 <ArrowUpRight size={15} className="text-slate-400" />
               </div>
               <p className="text-lg font-bold text-slate-900 mt-1.5 tabular-nums">
-                {fmt(ws.totalInflow)} <span className="text-xs font-normal text-slate-500">so'm</span>
+                {fmt(activeWs.totalInflow)} <span className="text-xs font-normal text-slate-500">so'm</span>
               </p>
               <div className="mt-2 pt-2 border-t border-slate-100 text-[11px] text-slate-500 flex justify-between">
-                <span>Naqd: {fmt(ws.wallets.cash.in)}</span>
-                <span>Naqdsiz: {fmt(ws.periodNonCashInflow ?? ws.wallets.bank.in)}</span>
+                <span>Naqd: {fmt(activeWs.wallets.cash.in)}</span>
+                <span>Naqdsiz: {fmt(activeWs.periodNonCashInflow ?? activeWs.wallets.bank.in)}</span>
               </div>
             </div>
 
@@ -486,11 +668,11 @@ export default function FinancePage() {
                 <ArrowDownRight size={15} className="text-slate-400" />
               </div>
               <p className="text-lg font-bold text-slate-900 mt-1.5 tabular-nums">
-                −{fmt(ws.totalOutflow)} <span className="text-xs font-normal text-slate-500">so'm</span>
+                −{fmt(activeWs.totalOutflow)} <span className="text-xs font-normal text-slate-500">so'm</span>
               </p>
               <div className="mt-2 pt-2 border-t border-slate-100 text-[11px] text-slate-500 flex justify-between">
-                <span>Naqd: {fmt(ws.wallets.cash.out)}</span>
-                <span>Bank: {fmt(ws.wallets.bank.out)}</span>
+                <span>Naqd: {fmt(activeWs.wallets.cash.out)}</span>
+                <span>Bank: {fmt(activeWs.wallets.bank.out)}</span>
               </div>
             </div>
 
@@ -501,7 +683,7 @@ export default function FinancePage() {
                 <ArrowRightLeft size={15} className="text-slate-400" />
               </div>
               <p className="text-lg font-bold text-slate-900 mt-1.5 tabular-nums">
-                −{fmt(ws.inkassatsiya)} <span className="text-xs font-normal text-slate-500">so'm</span>
+                −{fmt(activeWs.inkassatsiya)} <span className="text-xs font-normal text-slate-500">so'm</span>
               </p>
               <div className="mt-2 pt-2 border-t border-slate-100 text-[11px] text-slate-500 flex justify-between">
                 <span>Ichki o'tkazma</span>
@@ -516,7 +698,7 @@ export default function FinancePage() {
                 <Wallet size={15} className="text-slate-600" />
               </div>
               <p className="text-lg font-bold text-slate-900 mt-1.5 tabular-nums">
-                {fmt(ws.periodCashBalance ?? (ws.wallets.cash.in - ws.wallets.cash.out - ws.inkassatsiya))} <span className="text-xs font-normal text-slate-500">so'm</span>
+                {fmt(activeWs.periodCashBalance ?? (activeWs.wallets.cash.in - activeWs.wallets.cash.out - activeWs.inkassatsiya))} <span className="text-xs font-normal text-slate-500">so'm</span>
               </p>
               <div className="mt-2 pt-2 border-t border-slate-100 text-[10.5px] text-slate-500 flex justify-between">
                 <span>Naqd − Xarajat − Inkass.</span>
@@ -530,11 +712,17 @@ export default function FinancePage() {
                 <Landmark size={15} className="text-slate-400" />
               </div>
               <p className="text-lg font-bold text-slate-900 mt-1.5 tabular-nums">
-                {fmt(ws.periodBankBalance ?? (ws.wallets.bank.in + ws.inkassatsiya - ws.wallets.bank.out))} <span className="text-xs font-normal text-slate-500">so'm</span>
+                {fmt(activeWs.periodBankBalance ?? (activeWs.wallets.bank.in + activeWs.inkassatsiya - activeWs.wallets.bank.out))} <span className="text-xs font-normal text-slate-500">so'm</span>
               </p>
-              <div className="mt-2 pt-2 border-t border-slate-100 text-[11px] text-slate-600 flex justify-between gap-1 font-medium">
-                <span>Sof foyda (Jami):</span>
-                <span className="font-bold text-slate-900">{fmt(ws.netCashFlow)}</span>
+              <div className="mt-2 pt-2 border-t border-slate-100 text-[11px] text-slate-600 space-y-0.5 font-medium">
+                <div className="flex justify-between gap-1">
+                  <span>Sof foyda (Jami):</span>
+                  <span className="font-bold text-slate-900">{fmt(activeWs.netCashFlow)}</span>
+                </div>
+                <div className="flex justify-between gap-1 text-indigo-700">
+                  <span>Boshqaruv komp. (15%):</span>
+                  <span className="font-bold">{fmt(activeWs.netCashFlow > 0 ? Math.round(activeWs.netCashFlow * 0.15) : 0)}</span>
+                </div>
               </div>
             </div>
           </div>
@@ -551,7 +739,7 @@ export default function FinancePage() {
                 }`}
               >
                 <Building2 size={14} />
-                <span>1. Filiallar bo'yicha 12 oylik Svodka (ПРИХОД / РАСХОД)</span>
+                <span>1. Filiallar bo'yicha Svodka (ПРИХОД / РАСХОД)</span>
               </button>
 
               <button
@@ -563,7 +751,7 @@ export default function FinancePage() {
                 }`}
               >
                 <FileSpreadsheet size={14} />
-                <span>2. Moddalar bo'yicha 12 oylik Detalizatsiya ({selectedBranchName})</span>
+                <span>2. Moddalar bo'yicha Detalizatsiya ({selectedBranchName})</span>
               </button>
             </div>
 
@@ -591,14 +779,14 @@ export default function FinancePage() {
             )}
           </div>
 
-          {/* SUB-VIEW A: FILIALLAR KESIMIDA 12 OYLIK SVODKA */}
-          {cashFlowSubView === 'branches_matrix' && (
+          {/* SUB-VIEW A: FILIALLAR KESIMIDA SVODKA */}
+          {cashFlowSubView === 'branches_matrix' && displayedBm && (
             <div className="space-y-6">
               {/* 1-BLOK: ПРИХОД (TUSHUM) */}
               <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
                 <div className="bg-white border-b border-slate-200 px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
                   <h3 className="font-bold text-sm text-slate-900 uppercase tracking-wide">
-                    ПРИХОД — Filiallar bo'yicha 12 oylik tushum ({year})
+                    ПРИХОД — Filiallar bo'yicha tushum ({selectedBranchName} • {selectedMonth === 'all' ? `${year}-yil` : `${MONTHS_UZ[selectedMonth - 1]} ${year}`})
                   </h3>
                   <span className="text-xs text-slate-500">
                     Filial ustiga bossangiz moddalar bo'yicha detalizatsiya ochiladi
@@ -612,17 +800,17 @@ export default function FinancePage() {
                           Филиал
                         </th>
                         <th className="py-3 px-3 text-right min-w-[130px] bg-slate-50 border-r border-slate-200">
-                          ИТОГО ({year})
+                          ИТОГО ({selectedMonth === 'all' ? year : MONTHS_RU[selectedMonth - 1]})
                         </th>
-                        {MONTHS_RU.map((mName, idx) => (
+                        {visibleMonthIndices.map((idx) => (
                           <th key={idx} className="py-3 px-3 text-right min-w-[115px] border-r border-slate-200">
-                            {mName}
+                            {MONTHS_RU[idx]}
                           </th>
                         ))}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200">
-                      {bm.rows.filter(r => !r.isCompanyRow).map((row) => (
+                      {displayedBm.rows.filter(r => !r.isCompanyRow).map((row) => (
                         <tr
                           key={row.branchId}
                           className="bg-white hover:bg-slate-50 transition-colors cursor-pointer"
@@ -636,29 +824,32 @@ export default function FinancePage() {
                             <ChevronRight size={14} className="text-slate-400" />
                           </td>
                           <td className="py-2.5 px-3 text-right font-bold text-slate-900 border-r border-slate-200 tabular-nums">
-                            {fmt(row.totalInflow)}
+                            {fmt(sumVisible(row.inflowMonths))}
                           </td>
-                          {row.inflowMonths.map((val, mIdx) => (
-                            <td
-                              key={mIdx}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                if (val > 0) {
-                                  openDrilldown({
-                                    title: `${row.branchName} — ${MONTHS_UZ[mIdx]} ${year} (Tushumlar)`,
-                                    monthIndex: mIdx,
-                                    branchId: row.branchId,
-                                    type: 'income'
-                                  });
-                                }
-                              }}
-                              className={`py-2.5 px-3 text-right tabular-nums border-r border-slate-100 hover:bg-slate-100 ${
-                                val > 0 ? 'text-slate-800 font-medium' : 'text-slate-400'
-                              }`}
-                            >
-                              {val > 0 ? fmt(val) : '0'}
-                            </td>
-                          ))}
+                          {visibleMonthIndices.map((mIdx) => {
+                            const val = row.inflowMonths[mIdx] || 0;
+                            return (
+                              <td
+                                key={mIdx}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (val > 0) {
+                                    openDrilldown({
+                                      title: `${row.branchName} — ${MONTHS_UZ[mIdx]} ${year} (Tushumlar)`,
+                                      monthIndex: mIdx,
+                                      branchId: row.branchId,
+                                      type: 'income'
+                                    });
+                                  }
+                                }}
+                                className={`py-2.5 px-3 text-right tabular-nums border-r border-slate-100 hover:bg-slate-100 ${
+                                  val > 0 ? 'text-slate-800 font-medium' : 'text-slate-400'
+                                }`}
+                              >
+                                {val > 0 ? fmt(val) : '0'}
+                              </td>
+                            );
+                          })}
                         </tr>
                       ))}
                       {/* ИТОГО ПРИХОД */}
@@ -667,11 +858,11 @@ export default function FinancePage() {
                           ИТОГО ПРИХОД
                         </td>
                         <td className="py-3 px-3 text-right border-r border-slate-200 tabular-nums">
-                          {fmt(bm.totals.totalInflow)}
+                          {fmt(displayedBm.totals.totalInflow)}
                         </td>
-                        {bm.totals.inflowMonths.map((val, mIdx) => (
+                        {visibleMonthIndices.map((mIdx) => (
                           <td key={mIdx} className="py-3 px-3 text-right tabular-nums border-r border-slate-200">
-                            {fmt(val)}
+                            {fmt(displayedBm.totals.inflowMonths[mIdx] || 0)}
                           </td>
                         ))}
                       </tr>
@@ -684,7 +875,7 @@ export default function FinancePage() {
               <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
                 <div className="bg-white border-b border-slate-200 px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
                   <h3 className="font-bold text-sm text-slate-900 uppercase tracking-wide">
-                    РАСХОД — Filiallar va Kompaniya bo'yicha 12 oylik xarajat ({year})
+                    РАСХОД — Filiallar va Kompaniya bo'yicha xarajat ({selectedBranchName} • {selectedMonth === 'all' ? `${year}-yil` : `${MONTHS_UZ[selectedMonth - 1]} ${year}`})
                   </h3>
                   <span className="text-xs text-slate-500">
                     Katakcha ustiga bossangiz o'sha oydagi barcha xarajatlar ochiladi
@@ -695,20 +886,49 @@ export default function FinancePage() {
                     <thead>
                       <tr className="bg-slate-50 text-slate-700 font-semibold border-b border-slate-200">
                         <th className="py-3 px-4 text-left sticky left-0 bg-slate-50 z-10 min-w-[170px] border-r border-slate-200">
-                          Филиал
+                          Филиал / Modda
                         </th>
                         <th className="py-3 px-3 text-right min-w-[130px] bg-slate-50 border-r border-slate-200">
-                          ИТОГО ({year})
+                          ИТОГО ({selectedMonth === 'all' ? year : MONTHS_RU[selectedMonth - 1]})
                         </th>
-                        {MONTHS_RU.map((mName, idx) => (
+                        {visibleMonthIndices.map((idx) => (
                           <th key={idx} className="py-3 px-3 text-right min-w-[115px] border-r border-slate-200">
-                            {mName}
+                            {MONTHS_RU[idx]}
                           </th>
                         ))}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200">
-                      {bm.rows.map((row) => (
+                      {/* Boshqaruv kompaniyasi daromadi (Sof foydaning 15% i) — Xarajatlar ro'yxatining eng tepasida */}
+                      <tr className="bg-indigo-50/90 text-slate-900 font-bold border-b-2 border-indigo-200">
+                        <td className="py-2.5 px-4 sticky left-0 bg-indigo-50 z-10 border-r border-indigo-200">
+                          <div className="flex items-center gap-1.5">
+                            <span>🏢 Boshqaruv kompaniyasi daromadi ({managementFeeData.percent}% — Sof foydadan)</span>
+                            <span
+                              className="inline-flex items-center text-indigo-500 cursor-help"
+                              title={`Formula: (Tushum − Xarajat) × ${managementFeeData.percent}%. Agar Sof foyda ≤ 0 bo'lsa, 0 so'm hisoblanadi.`}
+                            >
+                              <Info size={14} />
+                            </span>
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-extrabold text-indigo-950 bg-indigo-100/80 border-r border-indigo-200 tabular-nums">
+                          {fmt(sumVisible(branchManagementFeeByMonth))}
+                        </td>
+                        {visibleMonthIndices.map((mIdx) => {
+                          const val = branchManagementFeeByMonth[mIdx] || 0;
+                          return (
+                            <td
+                              key={mIdx}
+                              className="py-2.5 px-3 text-right tabular-nums border-r border-indigo-200/70 text-indigo-900 font-bold"
+                            >
+                              {fmt(val)}
+                            </td>
+                          );
+                        })}
+                      </tr>
+
+                      {displayedBm.rows.map((row) => (
                         <tr
                           key={row.branchId}
                           className="bg-white hover:bg-slate-50 transition-colors cursor-pointer"
@@ -722,30 +942,33 @@ export default function FinancePage() {
                             <ChevronRight size={14} className="text-slate-400" />
                           </td>
                           <td className="py-2.5 px-3 text-right font-bold text-slate-900 border-r border-slate-200 tabular-nums">
-                            {fmt(row.totalOutflow)}
+                            {fmt(sumVisible(row.outflowMonths))}
                           </td>
-                          {row.outflowMonths.map((val, mIdx) => (
-                            <td
-                              key={mIdx}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                if (val > 0) {
-                                  openDrilldown({
-                                    title: `${row.branchName} — ${MONTHS_UZ[mIdx]} ${year} (Barcha Xarajatlar)`,
-                                    monthIndex: mIdx,
-                                    branchId: row.branchId,
-                                    rowKey: 'all_expenses',
-                                    type: 'expense'
-                                  });
-                                }
-                              }}
-                              className={`py-2.5 px-3 text-right tabular-nums border-r border-slate-100 hover:bg-slate-100 ${
-                                val > 0 ? 'text-slate-800 font-medium' : 'text-slate-400'
-                              }`}
-                            >
-                              {val > 0 ? fmt(val) : '0'}
-                            </td>
-                          ))}
+                          {visibleMonthIndices.map((mIdx) => {
+                            const val = row.outflowMonths[mIdx] || 0;
+                            return (
+                              <td
+                                key={mIdx}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (val > 0) {
+                                    openDrilldown({
+                                      title: `${row.branchName} — ${MONTHS_UZ[mIdx]} ${year} (Barcha Xarajatlar)`,
+                                      monthIndex: mIdx,
+                                      branchId: row.branchId,
+                                      rowKey: 'all_expenses',
+                                      type: 'expense'
+                                    });
+                                  }
+                                }}
+                                className={`py-2.5 px-3 text-right tabular-nums border-r border-slate-100 hover:bg-slate-100 ${
+                                  val > 0 ? 'text-slate-800 font-medium' : 'text-slate-400'
+                                }`}
+                              >
+                                {val > 0 ? fmt(val) : '0'}
+                              </td>
+                            );
+                          })}
                         </tr>
                       ))}
                       {/* ИТОГО РАСХОД */}
@@ -754,11 +977,11 @@ export default function FinancePage() {
                           ИТОГО РАСХОД
                         </td>
                         <td className="py-3 px-3 text-right border-r border-slate-200 tabular-nums">
-                          {fmt(bm.totals.totalOutflow)}
+                          {fmt(displayedBm.totals.totalOutflow)}
                         </td>
-                        {bm.totals.outflowMonths.map((val, mIdx) => (
+                        {visibleMonthIndices.map((mIdx) => (
                           <td key={mIdx} className="py-3 px-3 text-right tabular-nums border-r border-slate-200">
-                            {fmt(val)}
+                            {fmt(displayedBm.totals.outflowMonths[mIdx] || 0)}
                           </td>
                         ))}
                       </tr>
@@ -785,45 +1008,48 @@ export default function FinancePage() {
                           Филиал
                         </th>
                         <th className="py-3 px-3 text-right min-w-[130px] bg-slate-50 border-r border-slate-200">
-                          ИТОГО ({year})
+                          ИТОГО ({selectedMonth === 'all' ? year : MONTHS_RU[selectedMonth - 1]})
                         </th>
-                        {MONTHS_RU.map((mName, idx) => (
+                        {visibleMonthIndices.map((idx) => (
                           <th key={idx} className="py-3 px-3 text-right min-w-[115px] border-r border-slate-200">
-                            {mName}
+                            {MONTHS_RU[idx]}
                           </th>
                         ))}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200">
-                      {bm.rows.filter(r => !r.isCompanyRow).map((row) => (
+                      {displayedBm.rows.filter(r => !r.isCompanyRow).map((row) => (
                         <tr key={row.branchId} className="bg-white hover:bg-slate-50 transition-colors">
                           <td className="py-2.5 px-4 font-semibold text-slate-900 sticky left-0 bg-white border-r border-slate-200">
                             {row.branchName}
                           </td>
                           <td className="py-2.5 px-3 text-right font-bold text-slate-900 border-r border-slate-200 tabular-nums">
-                            {fmt(row.totalInkassatsiya || 0)}
+                            {fmt(sumVisible(row.inkassatsiyaMonths))}
                           </td>
-                          {(row.inkassatsiyaMonths || Array(12).fill(0)).map((val, mIdx) => (
-                            <td
-                              key={mIdx}
-                              onClick={() => {
-                                if (val > 0) {
-                                  openDrilldown({
-                                    title: `${row.branchName} — ${MONTHS_UZ[mIdx]} ${year} (Bankka inkassatsiya: Naqd ➔ Bank)`,
-                                    monthIndex: mIdx,
-                                    branchId: row.branchId,
-                                    rowKey: 'inkassatsiya',
-                                    type: 'expense'
-                                  });
-                                }
-                              }}
-                              className={`py-2.5 px-3 text-right tabular-nums border-r border-slate-100 ${
-                                val > 0 ? 'text-slate-900 font-semibold cursor-pointer hover:bg-slate-100' : 'text-slate-400'
-                              }`}
-                            >
-                              {val > 0 ? fmt(val) : '0'}
-                            </td>
-                          ))}
+                          {visibleMonthIndices.map((mIdx) => {
+                            const val = (row.inkassatsiyaMonths || [])[mIdx] || 0;
+                            return (
+                              <td
+                                key={mIdx}
+                                onClick={() => {
+                                  if (val > 0) {
+                                    openDrilldown({
+                                      title: `${row.branchName} — ${MONTHS_UZ[mIdx]} ${year} (Bankka inkassatsiya: Naqd ➔ Bank)`,
+                                      monthIndex: mIdx,
+                                      branchId: row.branchId,
+                                      rowKey: 'inkassatsiya',
+                                      type: 'expense'
+                                    });
+                                  }
+                                }}
+                                className={`py-2.5 px-3 text-right tabular-nums border-r border-slate-100 ${
+                                  val > 0 ? 'text-slate-900 font-semibold cursor-pointer hover:bg-slate-100' : 'text-slate-400'
+                                }`}
+                              >
+                                {val > 0 ? fmt(val) : '0'}
+                              </td>
+                            );
+                          })}
                         </tr>
                       ))}
                       <tr className="bg-slate-50 text-slate-900 font-bold text-xs border-t-2 border-slate-300">
@@ -831,11 +1057,11 @@ export default function FinancePage() {
                           ИТОГО ИНКАССАЦИЯ
                         </td>
                         <td className="py-3 px-3 text-right border-r border-slate-200 tabular-nums">
-                          {fmt(bm.totals.totalInkassatsiya || 0)}
+                          {fmt(displayedBm.totals.totalInkassatsiya || 0)}
                         </td>
-                        {(bm.totals.inkassatsiyaMonths || Array(12).fill(0)).map((val, mIdx) => (
+                        {visibleMonthIndices.map((mIdx) => (
                           <td key={mIdx} className="py-3 px-3 text-right tabular-nums border-r border-slate-200">
-                            {fmt(val)}
+                            {fmt((displayedBm.totals.inkassatsiyaMonths || [])[mIdx] || 0)}
                           </td>
                         ))}
                       </tr>
@@ -862,34 +1088,37 @@ export default function FinancePage() {
                           Филиал
                         </th>
                         <th className="py-3 px-3 text-right min-w-[130px] bg-slate-50 border-r border-slate-200">
-                          ИТОГО КАССА ({year})
+                          ИТОГО КАССА ({selectedMonth === 'all' ? year : MONTHS_RU[selectedMonth - 1]})
                         </th>
-                        {MONTHS_RU.map((mName, idx) => (
+                        {visibleMonthIndices.map((idx) => (
                           <th key={idx} className="py-3 px-3 text-right min-w-[115px] border-r border-slate-200">
-                            {mName}
+                            {MONTHS_RU[idx]}
                           </th>
                         ))}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200">
-                      {bm.rows.filter(r => !r.isCompanyRow).map((row) => (
+                      {displayedBm.rows.filter(r => !r.isCompanyRow).map((row) => (
                         <tr key={row.branchId} className="bg-white hover:bg-slate-50 transition-colors">
                           <td className="py-2.5 px-4 font-semibold text-slate-900 sticky left-0 bg-white border-r border-slate-200">
                             {row.branchName}
                           </td>
                           <td className="py-2.5 px-3 text-right font-bold text-slate-900 border-r border-slate-200 tabular-nums">
-                            {fmt(row.totalKassaOstatka || 0)}
+                            {fmt(sumVisible(row.kassaOstatkaMonths))}
                           </td>
-                          {(row.kassaOstatkaMonths || Array(12).fill(0)).map((val, mIdx) => (
-                            <td
-                              key={mIdx}
-                              className={`py-2.5 px-3 text-right tabular-nums border-r border-slate-100 font-semibold ${
-                                val < 0 ? 'text-rose-600' : val > 0 ? 'text-slate-900' : 'text-slate-400 font-normal'
-                              }`}
-                            >
-                              {val !== 0 ? fmt(val) : '0'}
-                            </td>
-                          ))}
+                          {visibleMonthIndices.map((mIdx) => {
+                            const val = (row.kassaOstatkaMonths || [])[mIdx] || 0;
+                            return (
+                              <td
+                                key={mIdx}
+                                className={`py-2.5 px-3 text-right tabular-nums border-r border-slate-100 font-semibold ${
+                                  val < 0 ? 'text-rose-600' : val > 0 ? 'text-slate-900' : 'text-slate-400 font-normal'
+                                }`}
+                              >
+                                {val !== 0 ? fmt(val) : '0'}
+                              </td>
+                            );
+                          })}
                         </tr>
                       ))}
                       <tr className="bg-slate-50 text-slate-900 font-bold text-xs border-t-2 border-slate-300">
@@ -897,18 +1126,21 @@ export default function FinancePage() {
                           ИТОГО ОСТАТОК В КАССЕ
                         </td>
                         <td className="py-3 px-3 text-right border-r border-slate-200 tabular-nums">
-                          {fmt(bm.totals.totalKassaOstatka || 0)}
+                          {fmt(displayedBm.totals.totalKassaOstatka || 0)}
                         </td>
-                        {(bm.totals.kassaOstatkaMonths || Array(12).fill(0)).map((val, mIdx) => (
-                          <td
-                            key={mIdx}
-                            className={`py-3 px-3 text-right tabular-nums border-r border-slate-200 ${
-                              val < 0 ? 'text-rose-600' : 'text-slate-900'
-                            }`}
-                          >
-                            {fmt(val)}
-                          </td>
-                        ))}
+                        {visibleMonthIndices.map((mIdx) => {
+                          const val = (displayedBm.totals.kassaOstatkaMonths || [])[mIdx] || 0;
+                          return (
+                            <td
+                              key={mIdx}
+                              className={`py-3 px-3 text-right tabular-nums border-r border-slate-200 ${
+                                val < 0 ? 'text-rose-600' : 'text-slate-900'
+                              }`}
+                            >
+                              {fmt(val)}
+                            </td>
+                          );
+                        })}
                       </tr>
                     </tbody>
                   </table>
@@ -922,7 +1154,7 @@ export default function FinancePage() {
                     ЧИСТЫЙ ПОТОК / СОФ ФОЙДА (ПРИХОД − РАСХОД = Касса + Банк — {year})
                   </h3>
                   <span className="text-xs font-semibold text-slate-600">
-                    Umumiy rentabellik: {bm.totals.margin}%
+                    Umumiy rentabellik: {displayedBm.totals.margin}%
                   </span>
                 </div>
                 <div className="overflow-x-auto">
@@ -938,58 +1170,69 @@ export default function FinancePage() {
                         <th className="py-3 px-2.5 text-right min-w-[75px] bg-slate-50 border-r border-slate-200">
                           Маржа %
                         </th>
-                        {MONTHS_RU.map((mName, idx) => (
+                        {visibleMonthIndices.map((idx) => (
                           <th key={idx} className="py-3 px-3 text-right min-w-[115px] border-r border-slate-200">
-                            {mName}
+                            {MONTHS_RU[idx]}
                           </th>
                         ))}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200">
-                      {bm.rows.map((row) => (
-                        <tr key={row.branchId} className="bg-white hover:bg-slate-50 transition-colors">
-                          <td className="py-2.5 px-4 font-semibold text-slate-900 sticky left-0 bg-white border-r border-slate-200">
-                            {row.branchName}
-                          </td>
-                          <td className="py-2.5 px-3 text-right font-bold text-slate-900 border-r border-slate-200 tabular-nums">
-                            {fmt(row.totalNet)}
-                          </td>
-                          <td className="py-2.5 px-2.5 text-right font-medium text-slate-600 border-r border-slate-200 tabular-nums">
-                            {row.isCompanyRow ? '-' : `${row.margin}%`}
-                          </td>
-                          {row.netMonths.map((val, mIdx) => (
-                            <td
-                              key={mIdx}
-                              className={`py-2.5 px-3 text-right tabular-nums border-r border-slate-100 font-medium ${
-                                val < 0 ? 'text-rose-600' : val > 0 ? 'text-slate-800' : 'text-slate-400'
-                              }`}
-                            >
-                              {val !== 0 ? fmt(val) : '0'}
+                      {displayedBm.rows.map((row) => {
+                        const rowInflow = sumVisible(row.inflowMonths);
+                        const rowNet = sumVisible(row.netMonths);
+                        const rowMargin = rowInflow > 0 ? Number(((rowNet / rowInflow) * 100).toFixed(1)) : 0;
+                        return (
+                          <tr key={row.branchId} className="bg-white hover:bg-slate-50 transition-colors">
+                            <td className="py-2.5 px-4 font-semibold text-slate-900 sticky left-0 bg-white border-r border-slate-200">
+                              {row.branchName}
                             </td>
-                          ))}
-                        </tr>
-                      ))}
+                            <td className="py-2.5 px-3 text-right font-bold text-slate-900 border-r border-slate-200 tabular-nums">
+                              {fmt(rowNet)}
+                            </td>
+                            <td className="py-2.5 px-2.5 text-right font-medium text-slate-600 border-r border-slate-200 tabular-nums">
+                              {row.isCompanyRow ? '-' : `${rowMargin}%`}
+                            </td>
+                            {visibleMonthIndices.map((mIdx) => {
+                              const val = (row.netMonths || [])[mIdx] || 0;
+                              return (
+                                <td
+                                  key={mIdx}
+                                  className={`py-2.5 px-3 text-right tabular-nums border-r border-slate-100 font-medium ${
+                                    val < 0 ? 'text-rose-600' : val > 0 ? 'text-slate-800' : 'text-slate-400'
+                                  }`}
+                                >
+                                  {val !== 0 ? fmt(val) : '0'}
+                                </td>
+                              );
+                            })}
+                          </tr>
+                        );
+                      })}
                       {/* ИТОГО ЧИСТЫЙ ПОТОК */}
                       <tr className="bg-slate-50 text-slate-900 font-bold text-xs border-t-2 border-slate-300">
                         <td className="py-3 px-4 sticky left-0 bg-slate-50 z-10 border-r border-slate-200">
                           ИТОГО СОФ ФОЙДА
                         </td>
                         <td className="py-3 px-3 text-right border-r border-slate-200 tabular-nums">
-                          {fmt(bm.totals.totalNet)}
+                          {fmt(displayedBm.totals.totalNet)}
                         </td>
                         <td className="py-3 px-2.5 text-right border-r border-slate-200 tabular-nums">
-                          {bm.totals.margin}%
+                          {displayedBm.totals.margin}%
                         </td>
-                        {bm.totals.netMonths.map((val, mIdx) => (
-                          <td
-                            key={mIdx}
-                            className={`py-3 px-3 text-right tabular-nums border-r border-slate-200 ${
-                              val < 0 ? 'text-rose-600' : 'text-slate-900'
-                            }`}
-                          >
-                            {fmt(val)}
-                          </td>
-                        ))}
+                        {visibleMonthIndices.map((mIdx) => {
+                          const val = (displayedBm.totals.netMonths || [])[mIdx] || 0;
+                          return (
+                            <td
+                              key={mIdx}
+                              className={`py-3 px-3 text-right tabular-nums border-r border-slate-200 ${
+                                val < 0 ? 'text-rose-600' : 'text-slate-900'
+                              }`}
+                            >
+                              {fmt(val)}
+                            </td>
+                          );
+                        })}
                       </tr>
                     </tbody>
                   </table>
@@ -998,16 +1241,16 @@ export default function FinancePage() {
             </div>
           )}
 
-          {/* SUB-VIEW B: 12 OYLIK MODDALAR BO'YICHA DETALIZATSIYA */}
+          {/* SUB-VIEW B: MODDALAR BO'YICHA DETALIZATSIYA */}
           {cashFlowSubView === 'categories_matrix' && (
             <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
               <div className="px-5 py-3.5 bg-white border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
                   <h3 className="font-bold text-sm text-slate-900 uppercase tracking-wide">
-                    {selectedBranchName} — {year}-yil Oylik Tushum va Xarajat Moddalari
+                    {selectedBranchName} — {selectedMonth === 'all' ? `${year}-yil Oylik` : `${MONTHS_UZ[selectedMonth - 1]} ${year}`} Tushum va Xarajat Moddalari
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Istalgan raqam ustiga bossangiz, o'sha oy va moddaga tegishli barcha yozuvlar ochiladi
+                    Boshqaruv kompaniyasi = (Jami tushum − Jami xarajat) × {managementFeeData.percent}%. Istalgan raqam ustiga bossangiz tafsilotlar ochiladi.
                   </p>
                 </div>
                 {selectedBranch !== 'all' && (
@@ -1027,13 +1270,13 @@ export default function FinancePage() {
                       <th className="py-3 px-4 text-left sticky left-0 bg-slate-50 z-10 min-w-[250px] border-r border-slate-200">
                         Ko'rsatkich / Modda nomi
                       </th>
-                      {MONTHS_RU.map((mName, idx) => (
+                      {visibleMonthIndices.map((idx) => (
                         <th key={idx} className="py-3 px-3 text-right min-w-[115px] border-r border-slate-200">
-                          {mName} {year}
+                          {MONTHS_RU[idx]} {year}
                         </th>
                       ))}
                       <th className="py-3 px-3 text-right min-w-[135px] bg-slate-50 border-r border-slate-200">
-                        ИТОГО ({year})
+                        ИТОГО ({selectedMonth === 'all' ? year : MONTHS_RU[selectedMonth - 1]})
                       </th>
                       <th className="py-3 px-2.5 text-right min-w-[70px] bg-slate-50">
                         Ulushi
@@ -1046,21 +1289,24 @@ export default function FinancePage() {
                       <td className="py-2.5 px-4 sticky left-0 bg-slate-50 z-10 border-r border-slate-200">
                         доходы, в том числе (Jami tushum):
                       </td>
-                      {cm.totalIncomeByMonth.map((val, mIdx) => (
-                        <td
-                          key={mIdx}
-                          onClick={() => val > 0 && openDrilldown({
-                            title: `${selectedBranchName} — ${MONTHS_UZ[mIdx]} ${year} (Jami Tushumlar)`,
-                            monthIndex: mIdx,
-                            type: 'income'
-                          })}
-                          className="py-2.5 px-3 text-right tabular-nums border-r border-slate-200 cursor-pointer hover:bg-slate-100"
-                        >
-                          {fmt(val)}
-                        </td>
-                      ))}
+                      {visibleMonthIndices.map((mIdx) => {
+                        const val = cm.totalIncomeByMonth[mIdx] || 0;
+                        return (
+                          <td
+                            key={mIdx}
+                            onClick={() => val > 0 && openDrilldown({
+                              title: `${selectedBranchName} — ${MONTHS_UZ[mIdx]} ${year} (Jami Tushumlar)`,
+                              monthIndex: mIdx,
+                              type: 'income'
+                            })}
+                            className="py-2.5 px-3 text-right tabular-nums border-r border-slate-200 cursor-pointer hover:bg-slate-100"
+                          >
+                            {fmt(val)}
+                          </td>
+                        );
+                      })}
                       <td className="py-2.5 px-3 text-right tabular-nums border-r border-slate-200">
-                        {fmt(cm.grandTotalIncome)}
+                        {fmt(sumVisible(cm.totalIncomeByMonth))}
                       </td>
                       <td className="py-2.5 px-2.5 text-right tabular-nums">
                         100%
@@ -1068,124 +1314,190 @@ export default function FinancePage() {
                     </tr>
 
                     {/* Naqdsiz tushum kanallari: CLICK/QR, Терминал, Картага (Jami tushumdan ayiriladi) */}
-                    {cm.incomeRows.filter(r => r.key !== 'cash').map((row) => (
-                      <tr key={row.key} className="bg-white hover:bg-slate-50">
-                        <td className="py-2 px-4 font-medium text-slate-700 sticky left-0 bg-white z-10 border-r border-slate-200">
-                          − {row.name}
-                        </td>
-                        {row.months.map((val, mIdx) => (
-                          <td
-                            key={mIdx}
-                            onClick={() => val > 0 && openDrilldown({
-                              title: `${row.name} — ${MONTHS_UZ[mIdx]} ${year}`,
-                              monthIndex: mIdx,
-                              rowKey: row.key,
-                              type: 'income'
-                            })}
-                            className={`py-2 px-3 text-right tabular-nums border-r border-slate-100 ${
-                              val > 0 ? 'text-slate-900 font-medium cursor-pointer hover:bg-slate-100' : 'text-slate-400'
-                            }`}
-                          >
-                            {fmt(val)}
+                    {cm.incomeRows.filter(r => r.key !== 'cash').map((row) => {
+                      const rowVisibleSum = sumVisible(row.months);
+                      const totVisibleInc = sumVisible(cm.totalIncomeByMonth);
+                      const rowShare = totVisibleInc > 0 ? Number(((rowVisibleSum / totVisibleInc) * 100).toFixed(1)) : 0;
+                      return (
+                        <tr key={row.key} className="bg-white hover:bg-slate-50">
+                          <td className="py-2 px-4 font-medium text-slate-700 sticky left-0 bg-white z-10 border-r border-slate-200">
+                            − {row.name}
                           </td>
-                        ))}
-                        <td className="py-2 px-3 text-right font-bold text-slate-900 border-r border-slate-200 tabular-nums">
-                          {fmt(row.total)}
-                        </td>
-                        <td className="py-2 px-2.5 text-right font-medium text-slate-600 tabular-nums">
-                          {row.sharePercent}%
-                        </td>
-                      </tr>
-                    ))}
+                          {visibleMonthIndices.map((mIdx) => {
+                            const val = row.months[mIdx] || 0;
+                            return (
+                              <td
+                                key={mIdx}
+                                onClick={() => val > 0 && openDrilldown({
+                                  title: `${row.name} — ${MONTHS_UZ[mIdx]} ${year}`,
+                                  monthIndex: mIdx,
+                                  rowKey: row.key,
+                                  type: 'income'
+                                })}
+                                className={`py-2 px-3 text-right tabular-nums border-r border-slate-100 ${
+                                  val > 0 ? 'text-slate-900 font-medium cursor-pointer hover:bg-slate-100' : 'text-slate-400'
+                                }`}
+                              >
+                                {fmt(val)}
+                              </td>
+                            );
+                          })}
+                          <td className="py-2 px-3 text-right font-bold text-slate-900 border-r border-slate-200 tabular-nums">
+                            {fmt(rowVisibleSum)}
+                          </td>
+                          <td className="py-2 px-2.5 text-right font-medium text-slate-600 tabular-nums">
+                            {rowShare}%
+                          </td>
+                        </tr>
+                      );
+                    })}
 
                     {/* = НАКД (Kassaga naqd tushgan tushum = Jami - QR - Terminal - Karta) */}
-                    {cm.incomeRows.filter(r => r.key === 'cash').map((row) => (
-                      <tr key={row.key} className="bg-slate-50/80 hover:bg-slate-100 text-slate-900 font-bold border-t border-slate-200">
-                        <td className="py-2.5 px-4 sticky left-0 bg-slate-50 z-10 border-r border-slate-200">
-                          = НАКД (Kassaga naqd tushgan tushum)
-                        </td>
-                        {row.months.map((val, mIdx) => (
-                          <td
-                            key={mIdx}
-                            onClick={() => val > 0 && openDrilldown({
-                              title: `${row.name} — ${MONTHS_UZ[mIdx]} ${year}`,
-                              monthIndex: mIdx,
-                              rowKey: row.key,
-                              type: 'income'
-                            })}
-                            className={`py-2.5 px-3 text-right tabular-nums border-r border-slate-200 ${
-                              val > 0 ? 'text-slate-900 font-bold cursor-pointer hover:bg-slate-200/60' : 'text-slate-400 font-normal'
-                            }`}
-                          >
-                            {fmt(val)}
+                    {cm.incomeRows.filter(r => r.key === 'cash').map((row) => {
+                      const rowVisibleSum = sumVisible(row.months);
+                      const totVisibleInc = sumVisible(cm.totalIncomeByMonth);
+                      const rowShare = totVisibleInc > 0 ? Number(((rowVisibleSum / totVisibleInc) * 100).toFixed(1)) : 0;
+                      return (
+                        <tr key={row.key} className="bg-slate-50/80 hover:bg-slate-100 text-slate-900 font-bold border-t border-slate-200">
+                          <td className="py-2.5 px-4 sticky left-0 bg-slate-50 z-10 border-r border-slate-200">
+                            = НАКД (Kassaga naqd tushgan tushum)
                           </td>
-                        ))}
-                        <td className="py-2.5 px-3 text-right font-bold text-slate-900 border-r border-slate-200 tabular-nums">
-                          {fmt(row.total)}
-                        </td>
-                        <td className="py-2.5 px-2.5 text-right font-semibold text-slate-700 tabular-nums">
-                          {row.sharePercent}%
-                        </td>
-                      </tr>
-                    ))}
+                          {visibleMonthIndices.map((mIdx) => {
+                            const val = row.months[mIdx] || 0;
+                            return (
+                              <td
+                                key={mIdx}
+                                onClick={() => val > 0 && openDrilldown({
+                                  title: `${row.name} — ${MONTHS_UZ[mIdx]} ${year}`,
+                                  monthIndex: mIdx,
+                                  rowKey: row.key,
+                                  type: 'income'
+                                })}
+                                className={`py-2.5 px-3 text-right tabular-nums border-r border-slate-200 ${
+                                  val > 0 ? 'text-slate-900 font-bold cursor-pointer hover:bg-slate-200/60' : 'text-slate-400 font-normal'
+                                }`}
+                              >
+                                {fmt(val)}
+                              </td>
+                            );
+                          })}
+                          <td className="py-2.5 px-3 text-right font-bold text-slate-900 border-r border-slate-200 tabular-nums">
+                            {fmt(rowVisibleSum)}
+                          </td>
+                          <td className="py-2.5 px-2.5 text-right font-semibold text-slate-700 tabular-nums">
+                            {rowShare}%
+                          </td>
+                        </tr>
+                      );
+                    })}
 
                     {/* Bo'sh ajratuvchi qator */}
                     <tr className="h-3 bg-slate-50/50">
-                      <td colSpan={15} />
+                      <td colSpan={visibleMonthIndices.length + 3} />
+                    </tr>
+
+                    {/* УПРАВЛЯЮЩАЯ КОМПАНИЯ (Boshqaruv kompaniyasi daromadi — Sof foydaning 15% i) — XARAJATLAR RO'YXATINING ENG TEPASIDA */}
+                    <tr className="bg-indigo-50/90 text-slate-900 font-bold border-y-2 border-indigo-200">
+                      <td className="py-2.5 px-4 sticky left-0 bg-indigo-50 z-10 border-r border-indigo-200">
+                        <div className="flex items-center gap-1.5">
+                          <span>🏢 Boshqaruv kompaniyasi (Управляющая компания — {managementFeeData.percent}%)</span>
+                          <span
+                            className="inline-flex items-center text-indigo-500 cursor-help"
+                            title={`Formula: (Jami tushum − Jami xarajat) × ${managementFeeData.percent}%. Agar Sof foyda ≤ 0 bo'lsa, 0 so'm hisoblanadi.`}
+                          >
+                            <Info size={14} />
+                          </span>
+                        </div>
+                      </td>
+                      {visibleMonthIndices.map((mIdx) => {
+                        const val = managementFeeData.byMonth[mIdx] || 0;
+                        const inc = cm.totalIncomeByMonth[mIdx] || 0;
+                        const exp = cm.totalExpenseByMonth[mIdx] || 0;
+                        const rawDiff = inc - exp;
+                        const tooltipText = rawDiff <= 0
+                          ? `Sof foyda = ${fmt(rawDiff)} so'm (≤ 0) bo'lgani uchun 0 so'm.`
+                          : `(${fmt(inc)} − ${fmt(exp)}) × ${managementFeeData.percent}% = ${fmt(val)} so'm`;
+                        return (
+                          <td
+                            key={mIdx}
+                            title={tooltipText}
+                            className="py-2.5 px-3 text-right tabular-nums border-r border-indigo-200/70 text-indigo-900 font-bold"
+                          >
+                            {fmt(val)}
+                          </td>
+                        );
+                      })}
+                      <td className="py-2.5 px-3 text-right font-extrabold tabular-nums bg-indigo-100/80 text-indigo-950 border-r border-indigo-200">
+                        {fmt(sumVisible(managementFeeData.byMonth))}
+                      </td>
+                      <td className="py-2.5 px-2.5 text-right text-[11px] font-bold text-indigo-700 tabular-nums">
+                        {managementFeeData.percent}%
+                      </td>
                     </tr>
 
                     {/* Xarajat moddalari */}
-                    {filteredExpenseRows.map((row) => (
-                      <tr key={row.key} className="bg-white hover:bg-slate-50">
-                        <td className="py-2 px-4 font-medium text-slate-800 sticky left-0 bg-white z-10 border-r border-slate-200">
-                          {row.name}
-                        </td>
-                        {row.months.map((val, mIdx) => (
-                          <td
-                            key={mIdx}
-                            onClick={() => val > 0 && openDrilldown({
-                              title: `${row.name} — ${MONTHS_UZ[mIdx]} ${year}`,
-                              monthIndex: mIdx,
-                              rowKey: row.key,
-                              type: 'expense'
-                            })}
-                            className={`py-2 px-3 text-right tabular-nums border-r border-slate-100 ${
-                              val > 0 ? 'text-slate-900 font-medium cursor-pointer hover:bg-slate-100' : 'text-slate-400'
-                            }`}
-                          >
-                            {val > 0 ? fmt(val) : '0'}
+                    {filteredExpenseRows.map((row) => {
+                      const rowVisibleSum = sumVisible(row.months);
+                      const totVisibleExp = sumVisible(cm.totalExpenseByMonth);
+                      const rowShare = totVisibleExp > 0 ? Number(((rowVisibleSum / totVisibleExp) * 100).toFixed(1)) : 0;
+                      return (
+                        <tr key={row.key} className="bg-white hover:bg-slate-50">
+                          <td className="py-2 px-4 font-medium text-slate-800 sticky left-0 bg-white z-10 border-r border-slate-200">
+                            {row.name}
                           </td>
-                        ))}
-                        <td className="py-2 px-3 text-right font-bold text-slate-900 border-r border-slate-200 tabular-nums">
-                          {fmt(row.total)}
-                        </td>
-                        <td className="py-2 px-2.5 text-right font-medium text-slate-600 tabular-nums">
-                          {row.sharePercent}%
-                        </td>
-                      </tr>
-                    ))}
+                          {visibleMonthIndices.map((mIdx) => {
+                            const val = row.months[mIdx] || 0;
+                            return (
+                              <td
+                                key={mIdx}
+                                onClick={() => val > 0 && openDrilldown({
+                                  title: `${row.name} — ${MONTHS_UZ[mIdx]} ${year}`,
+                                  monthIndex: mIdx,
+                                  rowKey: row.key,
+                                  type: 'expense'
+                                })}
+                                className={`py-2 px-3 text-right tabular-nums border-r border-slate-100 ${
+                                  val > 0 ? 'text-slate-900 font-medium cursor-pointer hover:bg-slate-100' : 'text-slate-400'
+                                }`}
+                              >
+                                {val > 0 ? fmt(val) : '0'}
+                              </td>
+                            );
+                          })}
+                          <td className="py-2 px-3 text-right font-bold text-slate-900 border-r border-slate-200 tabular-nums">
+                            {fmt(rowVisibleSum)}
+                          </td>
+                          <td className="py-2 px-2.5 text-right font-medium text-slate-600 tabular-nums">
+                            {rowShare}%
+                          </td>
+                        </tr>
+                      );
+                    })}
 
                     {/* РАСХОДЫ, В ТОМ ЧИСЛЕ */}
                     <tr className="bg-slate-50 text-slate-900 font-bold border-t-2 border-slate-200">
                       <td className="py-2.5 px-4 sticky left-0 bg-slate-50 z-10 border-r border-slate-200">
                         − расходы, в том числе (Jami xarajatlar):
                       </td>
-                      {cm.totalExpenseByMonth.map((val, mIdx) => (
-                        <td
-                          key={mIdx}
-                          onClick={() => val > 0 && openDrilldown({
-                            title: `${selectedBranchName} — ${MONTHS_UZ[mIdx]} ${year} (Jami Xarajatlar)`,
-                            monthIndex: mIdx,
-                            rowKey: 'all_expenses',
-                            type: 'expense'
-                          })}
-                          className="py-2.5 px-3 text-right tabular-nums border-r border-slate-200 cursor-pointer hover:bg-slate-100"
-                        >
-                          {fmt(val)}
-                        </td>
-                      ))}
+                      {visibleMonthIndices.map((mIdx) => {
+                        const val = cm.totalExpenseByMonth[mIdx] || 0;
+                        return (
+                          <td
+                            key={mIdx}
+                            onClick={() => val > 0 && openDrilldown({
+                              title: `${selectedBranchName} — ${MONTHS_UZ[mIdx]} ${year} (Jami Xarajatlar)`,
+                              monthIndex: mIdx,
+                              rowKey: 'all_expenses',
+                              type: 'expense'
+                            })}
+                            className="py-2.5 px-3 text-right tabular-nums border-r border-slate-200 cursor-pointer hover:bg-slate-100"
+                          >
+                            {fmt(val)}
+                          </td>
+                        );
+                      })}
                       <td className="py-2.5 px-3 text-right tabular-nums border-r border-slate-200">
-                        {fmt(cm.grandTotalExpense)}
+                        {fmt(sumVisible(cm.totalExpenseByMonth))}
                       </td>
                       <td className="py-2.5 px-2.5 text-right tabular-nums">
                         100%
@@ -1198,24 +1510,27 @@ export default function FinancePage() {
                         <ArrowRightLeft size={13} className="text-slate-500 shrink-0" />
                         <span>− Bankka inkassatsiya (Naqd ➔ Bank topshirilgan):</span>
                       </td>
-                      {cm.inkassatsiyaByMonth.map((val, mIdx) => (
-                        <td
-                          key={mIdx}
-                          onClick={() => val > 0 && openDrilldown({
-                            title: `Bankka inkassatsiya (Naqd ➔ Bank) — ${MONTHS_UZ[mIdx]} ${year}`,
-                            monthIndex: mIdx,
-                            rowKey: 'inkassatsiya',
-                            type: 'expense'
-                          })}
-                          className={`py-2.5 px-3 text-right tabular-nums border-r border-slate-200 ${
-                            val > 0 ? 'text-slate-900 font-bold cursor-pointer hover:bg-slate-100' : 'text-slate-400 font-normal'
-                          }`}
-                        >
-                          {val > 0 ? fmt(val) : '0'}
-                        </td>
-                      ))}
+                      {visibleMonthIndices.map((mIdx) => {
+                        const val = cm.inkassatsiyaByMonth[mIdx] || 0;
+                        return (
+                          <td
+                            key={mIdx}
+                            onClick={() => val > 0 && openDrilldown({
+                              title: `Bankka inkassatsiya (Naqd ➔ Bank) — ${MONTHS_UZ[mIdx]} ${year}`,
+                              monthIndex: mIdx,
+                              rowKey: 'inkassatsiya',
+                              type: 'expense'
+                            })}
+                            className={`py-2.5 px-3 text-right tabular-nums border-r border-slate-200 ${
+                              val > 0 ? 'text-slate-900 font-bold cursor-pointer hover:bg-slate-100' : 'text-slate-400 font-normal'
+                            }`}
+                          >
+                            {val > 0 ? fmt(val) : '0'}
+                          </td>
+                        );
+                      })}
                       <td className="py-2.5 px-3 text-right font-bold text-slate-900 border-r border-slate-200 tabular-nums">
-                        {fmt(cm.grandTotalInkassatsiya)}
+                        {fmt(sumVisible(cm.inkassatsiyaByMonth))}
                       </td>
                       <td className="py-2.5 px-2.5 text-right text-[11px] font-medium text-slate-500">
                         Naqd ➔ Bank
@@ -1227,20 +1542,23 @@ export default function FinancePage() {
                       <td className="py-3 px-4 sticky left-0 bg-slate-100 z-10 border-r border-slate-200">
                         = КАССАДАГИ ОСТАТКА ПУЛ (Нақд − Харажат − Инкассация)
                       </td>
-                      {(cm.kassaOstatkaByMonth || Array(12).fill(0)).map((val, mIdx) => (
-                        <td
-                          key={mIdx}
-                          className={`py-3 px-3 text-right tabular-nums border-r border-slate-200 ${
-                            val < 0 ? 'text-rose-600' : 'text-slate-900'
-                          }`}
-                        >
-                          {fmt(val)}
-                        </td>
-                      ))}
+                      {visibleMonthIndices.map((mIdx) => {
+                        const val = (cm.kassaOstatkaByMonth || [])[mIdx] || 0;
+                        return (
+                          <td
+                            key={mIdx}
+                            className={`py-3 px-3 text-right tabular-nums border-r border-slate-200 ${
+                              val < 0 ? 'text-rose-600' : 'text-slate-900'
+                            }`}
+                          >
+                            {fmt(val)}
+                          </td>
+                        );
+                      })}
                       <td className={`py-3 px-3 text-right tabular-nums border-r border-slate-200 ${
-                        (cm.grandTotalKassaOstatka || 0) < 0 ? 'text-rose-600' : 'text-slate-900'
+                        sumVisible(cm.kassaOstatkaByMonth) < 0 ? 'text-rose-600' : 'text-slate-900'
                       }`}>
-                        {fmt(cm.grandTotalKassaOstatka || 0)}
+                        {fmt(sumVisible(cm.kassaOstatkaByMonth))}
                       </td>
                       <td className="py-3 px-2.5 text-right tabular-nums text-[11px] text-slate-600">
                         Kassa
@@ -1252,16 +1570,19 @@ export default function FinancePage() {
                       <td className="py-2.5 px-4 sticky left-0 bg-white z-10 border-r border-slate-200">
                         + Hisob raqam (Bank: QR + Terminal + Perechisleniya + Inkassatsiya)
                       </td>
-                      {(cm.bankOstatkaByMonth || Array(12).fill(0)).map((val, mIdx) => (
-                        <td
-                          key={mIdx}
-                          className="py-2.5 px-3 text-right tabular-nums border-r border-slate-100 text-slate-800"
-                        >
-                          {fmt(val)}
-                        </td>
-                      ))}
+                      {visibleMonthIndices.map((mIdx) => {
+                        const val = (cm.bankOstatkaByMonth || [])[mIdx] || 0;
+                        return (
+                          <td
+                            key={mIdx}
+                            className="py-2.5 px-3 text-right tabular-nums border-r border-slate-100 text-slate-800"
+                          >
+                            {fmt(val)}
+                          </td>
+                        );
+                      })}
                       <td className="py-2.5 px-3 text-right font-bold tabular-nums border-r border-slate-200 text-slate-900">
-                        {fmt(cm.grandTotalBankOstatka || 0)}
+                        {fmt(sumVisible(cm.bankOstatkaByMonth))}
                       </td>
                       <td className="py-2.5 px-2.5 text-right text-[11px] text-slate-500">
                         Bank
@@ -1273,24 +1594,27 @@ export default function FinancePage() {
                       <td className="py-2.5 px-4 sticky left-0 bg-slate-50 z-10 border-r border-slate-200">
                         = ЖАМИ СОФ ФОЙДА (Касса остатка + Банк = Доходы − Расходы)
                       </td>
-                      {cm.netCashFlowByMonth.map((val, mIdx) => (
-                        <td
-                          key={mIdx}
-                          className={`py-2.5 px-3 text-right tabular-nums border-r border-slate-200 ${
-                            val < 0 ? 'text-rose-600' : 'text-slate-900'
-                          }`}
-                        >
-                          {fmt(val)}
-                        </td>
-                      ))}
+                      {visibleMonthIndices.map((mIdx) => {
+                        const val = cm.netCashFlowByMonth[mIdx] || 0;
+                        return (
+                          <td
+                            key={mIdx}
+                            className={`py-2.5 px-3 text-right tabular-nums border-r border-slate-200 ${
+                              val < 0 ? 'text-rose-600' : 'text-slate-900'
+                            }`}
+                          >
+                            {fmt(val)}
+                          </td>
+                        );
+                      })}
                       <td className={`py-2.5 px-3 text-right tabular-nums border-r border-slate-200 ${
-                        cm.grandTotalNetCashFlow < 0 ? 'text-rose-600' : 'text-slate-900'
+                        sumVisible(cm.netCashFlowByMonth) < 0 ? 'text-rose-600' : 'text-slate-900'
                       }`}>
-                        {fmt(cm.grandTotalNetCashFlow)}
+                        {fmt(sumVisible(cm.netCashFlowByMonth))}
                       </td>
                       <td className="py-2.5 px-2.5 text-right tabular-nums text-slate-700">
-                        {cm.grandTotalIncome > 0
-                          ? `${((cm.grandTotalNetCashFlow / cm.grandTotalIncome) * 100).toFixed(1)}%`
+                        {sumVisible(cm.totalIncomeByMonth) > 0
+                          ? `${((sumVisible(cm.netCashFlowByMonth) / sumVisible(cm.totalIncomeByMonth)) * 100).toFixed(1)}%`
                           : '0%'}
                       </td>
                     </tr>
@@ -1350,69 +1674,71 @@ export default function FinancePage() {
           </div>
 
           {/* 4 Pog'onali P&L KPI Kartalari */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {/* 1. Выручка */}
-            <div className="bg-white rounded-xl border border-slate-200 p-4">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-500">1. Выручка (Daromad)</span>
-                <span className="text-xs font-semibold text-slate-600">100%</span>
+          {pnlKpi && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {/* 1. Выручка */}
+              <div className="bg-white rounded-xl border border-slate-200 p-4">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-500">1. Выручка (Daromad)</span>
+                  <span className="text-xs font-semibold text-slate-600">100%</span>
+                </div>
+                <p className="text-xl font-bold text-slate-900 mt-2 tabular-nums">
+                  {fmt(pnlKpi.revenue)} <span className="text-xs font-normal text-slate-500">so'm</span>
+                </p>
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Bevosita xarajat (COGS): -{fmt(pnlKpi.cogs)} so'm
+                </p>
               </div>
-              <p className="text-xl font-bold text-slate-900 mt-2 tabular-nums">
-                {fmt(selectedMonth === 'all' ? activePnlSeries.totalRevenue : activePnlSeries.revenueByMonth[selectedMonth - 1])} <span className="text-xs font-normal text-slate-500">so'm</span>
-              </p>
-              <p className="text-[11px] text-slate-500 mt-1">
-                Bevosita xarajat (COGS): -{fmt(selectedMonth === 'all' ? activePnlSeries.totalCogs : activePnlSeries.totalCogsByMonth[selectedMonth - 1])} so'm
-              </p>
-            </div>
 
-            {/* 2. Валовая прибыль */}
-            <div className="bg-white rounded-xl border border-slate-200 p-4">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-500">2. Yalpi Foyda (Gross)</span>
-                <span className="text-xs font-semibold text-slate-600">
-                  Marja: {activePnlSeries.grossMarginPercent}%
-                </span>
+              {/* 2. Валовая прибыль */}
+              <div className="bg-white rounded-xl border border-slate-200 p-4">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-500">2. Yalpi Foyda (Gross)</span>
+                  <span className="text-xs font-semibold text-slate-600">
+                    Marja: {pnlKpi.grossMarginPercent}%
+                  </span>
+                </div>
+                <p className="text-xl font-bold text-slate-900 mt-2 tabular-nums">
+                  {fmt(pnlKpi.grossProfit)} <span className="text-xs font-normal text-slate-500">so'm</span>
+                </p>
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Operatsion xarajat (OPEX): -{fmt(pnlKpi.opex)} so'm
+                </p>
               </div>
-              <p className="text-xl font-bold text-slate-900 mt-2 tabular-nums">
-                {fmt(selectedMonth === 'all' ? activePnlSeries.totalGrossProfit : activePnlSeries.grossProfitByMonth[selectedMonth - 1])} <span className="text-xs font-normal text-slate-500">so'm</span>
-              </p>
-              <p className="text-[11px] text-slate-500 mt-1">
-                Operatsion xarajat (OPEX): -{fmt(selectedMonth === 'all' ? activePnlSeries.totalOpex : activePnlSeries.opexByMonth[selectedMonth - 1])} so'm
-              </p>
-            </div>
 
-            {/* 3. EBITDA */}
-            <div className="bg-white rounded-xl border border-slate-200 p-4">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-500">3. EBITDA (Operatsion)</span>
-                <span className="text-xs font-semibold text-slate-600">
-                  EBITDA: {activePnlSeries.ebitdaMarginPercent}%
-                </span>
+              {/* 3. EBITDA */}
+              <div className="bg-white rounded-xl border border-slate-200 p-4">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-500">3. EBITDA (Operatsion)</span>
+                  <span className="text-xs font-semibold text-slate-600">
+                    EBITDA: {pnlKpi.ebitdaMarginPercent}%
+                  </span>
+                </div>
+                <p className="text-xl font-bold text-slate-900 mt-2 tabular-nums">
+                  {fmt(pnlKpi.ebitda)} <span className="text-xs font-normal text-slate-500">so'm</span>
+                </p>
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Soliqlar va yig'imlar: -{fmt(pnlKpi.tax)} so'm
+                </p>
               </div>
-              <p className="text-xl font-bold text-slate-900 mt-2 tabular-nums">
-                {fmt(selectedMonth === 'all' ? activePnlSeries.totalEbitda : activePnlSeries.ebitdaByMonth[selectedMonth - 1])} <span className="text-xs font-normal text-slate-500">so'm</span>
-              </p>
-              <p className="text-[11px] text-slate-500 mt-1">
-                Soliqlar va yig'imlar: -{fmt(selectedMonth === 'all' ? activePnlSeries.totalTax : activePnlSeries.totalTaxByMonth[selectedMonth - 1])} so'm
-              </p>
-            </div>
 
-            {/* 4. Чистая прибыль */}
-            <div className="bg-white rounded-xl border border-slate-200 p-4">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-500">4. Чистая Прибыль (Sof)</span>
-                <span className="text-xs font-semibold text-slate-700">
-                  Rentabellik: {activePnlSeries.netMarginPercent}%
-                </span>
+              {/* 4. Чистая прибыль */}
+              <div className="bg-white rounded-xl border border-slate-200 p-4">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-500">4. Чистая Прибыль (Sof)</span>
+                  <span className="text-xs font-semibold text-slate-700">
+                    Rentabellik: {pnlKpi.netMarginPercent}%
+                  </span>
+                </div>
+                <p className="text-xl font-bold text-slate-900 mt-2 tabular-nums">
+                  {fmt(pnlKpi.netProfit)} <span className="text-xs font-normal text-slate-500">so'm</span>
+                </p>
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Soliq va barcha xarajatlardan keyingi sof foyda
+                </p>
               </div>
-              <p className="text-xl font-bold text-slate-900 mt-2 tabular-nums">
-                {fmt(selectedMonth === 'all' ? activePnlSeries.totalNetProfit : activePnlSeries.netProfitByMonth[selectedMonth - 1])} <span className="text-xs font-normal text-slate-500">so'm</span>
-              </p>
-              <p className="text-[11px] text-slate-500 mt-1">
-                Soliq va barcha xarajatlardan keyingi sof foyda
-              </p>
             </div>
-          </div>
+          )}
 
           {/* 12 Oylik Pog'onali P&L Jadvali */}
           <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
@@ -1422,7 +1748,7 @@ export default function FinancePage() {
                   Pog'onali P&L Hisoboti (ОПиУ — Foyda va Zarar, {year}-yil)
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Daromad → Bevosita xarajatlar (COGS) → Yalpi Foyda → Doimiy xarajatlar (OPEX) → EBITDA → Soliqlar → Sof Foyda
+                  Daromad → Bevosita xarajatlar (COGS) → Yalpi Foyda → Doimiy xarajatlar (OPEX) → EBITDA → Soliqlar → Sof Foyda. Katakchani bosib operatsiyalar tafsilotini ko'rishingiz mumkin.
                 </p>
               </div>
             </div>
@@ -1482,11 +1808,30 @@ export default function FinancePage() {
                       1. ВЫРУЧКА (JAMI DAROMAD)
                     </td>
                     {activePnlSeries.revenueByMonth.map((val, mIdx) => (
-                      <td key={mIdx} className="py-3 px-3 text-right tabular-nums border-r border-slate-200">
+                      <td
+                        key={mIdx}
+                        onClick={() => pnlMode === 'cash' && val > 0 && openDrilldown({
+                          title: `${selectedBranchName} — ${MONTHS_UZ[mIdx]} ${year} (Jami Daromad)`,
+                          monthIndex: mIdx,
+                          type: 'income'
+                        })}
+                        className={`py-3 px-3 text-right tabular-nums border-r border-slate-200 ${
+                          pnlMode === 'cash' && val > 0 ? 'cursor-pointer hover:bg-slate-100' : ''
+                        }`}
+                      >
                         {fmt(val)}
                       </td>
                     ))}
-                    <td className="py-3 px-3 text-right tabular-nums border-r border-slate-200">
+                    <td
+                      onClick={() => pnlMode === 'cash' && activePnlSeries.totalRevenue > 0 && openDrilldown({
+                        title: `${selectedBranchName} — ${year}-yil (Jami Daromad)`,
+                        monthIndex: 'all',
+                        type: 'income'
+                      })}
+                      className={`py-3 px-3 text-right tabular-nums border-r border-slate-200 ${
+                        pnlMode === 'cash' && activePnlSeries.totalRevenue > 0 ? 'cursor-pointer hover:bg-slate-100' : ''
+                      }`}
+                    >
                       {fmt(activePnlSeries.totalRevenue)}
                     </td>
                     <td className="py-3 px-2.5 text-right tabular-nums">
@@ -1500,11 +1845,32 @@ export default function FinancePage() {
                       2. Прямые расходы номеров (COGS — Bevosita xarajatlar)
                     </td>
                     {activePnlSeries.totalCogsByMonth.map((val, mIdx) => (
-                      <td key={mIdx} className="py-2.5 px-3 text-right tabular-nums border-r border-slate-200 text-slate-800">
+                      <td
+                        key={mIdx}
+                        onClick={() => val > 0 && openDrilldown({
+                          title: `COGS (Bevosita xarajatlar) — ${MONTHS_UZ[mIdx]} ${year}`,
+                          monthIndex: mIdx,
+                          rowKey: 'cogs',
+                          type: 'expense'
+                        })}
+                        className={`py-2.5 px-3 text-right tabular-nums border-r border-slate-200 text-slate-800 ${
+                          val > 0 ? 'cursor-pointer hover:bg-slate-100' : ''
+                        }`}
+                      >
                         {val > 0 ? `-${fmt(val)}` : '0'}
                       </td>
                     ))}
-                    <td className="py-2.5 px-3 text-right tabular-nums border-r border-slate-200 text-slate-900">
+                    <td
+                      onClick={() => activePnlSeries.totalCogs > 0 && openDrilldown({
+                        title: `COGS (Bevosita xarajatlar) — ${year}-yil`,
+                        monthIndex: 'all',
+                        rowKey: 'cogs',
+                        type: 'expense'
+                      })}
+                      className={`py-2.5 px-3 text-right tabular-nums border-r border-slate-200 text-slate-900 ${
+                        activePnlSeries.totalCogs > 0 ? 'cursor-pointer hover:bg-slate-100' : ''
+                      }`}
+                    >
                       -{fmt(activePnlSeries.totalCogs)}
                     </td>
                     <td className="py-2.5 px-2.5 text-right tabular-nums text-slate-600">
@@ -1519,11 +1885,32 @@ export default function FinancePage() {
                         • {row.name}
                       </td>
                       {row.months.map((val, mIdx) => (
-                        <td key={mIdx} className="py-2 px-3 text-right tabular-nums border-r border-slate-100 text-slate-600">
+                        <td
+                          key={mIdx}
+                          onClick={() => val > 0 && openDrilldown({
+                            title: `${row.name} — ${MONTHS_UZ[mIdx]} ${year}`,
+                            monthIndex: mIdx,
+                            rowKey: row.key,
+                            type: 'expense'
+                          })}
+                          className={`py-2 px-3 text-right tabular-nums border-r border-slate-100 ${
+                            val > 0 ? 'text-slate-700 cursor-pointer hover:bg-slate-100' : 'text-slate-400'
+                          }`}
+                        >
                           {val > 0 ? fmt(val) : '0'}
                         </td>
                       ))}
-                      <td className="py-2 px-3 text-right font-semibold tabular-nums border-r border-slate-200">
+                      <td
+                        onClick={() => row.total > 0 && openDrilldown({
+                          title: `${row.name} — ${year}-yil`,
+                          monthIndex: 'all',
+                          rowKey: row.key,
+                          type: 'expense'
+                        })}
+                        className={`py-2 px-3 text-right font-semibold tabular-nums border-r border-slate-200 ${
+                          row.total > 0 ? 'cursor-pointer hover:bg-slate-100' : ''
+                        }`}
+                      >
                         {fmt(row.total)}
                       </td>
                       <td className="py-2 px-2.5 text-right text-slate-500 tabular-nums">
@@ -1558,11 +1945,32 @@ export default function FinancePage() {
                       3. Операционные расходы (OPEX — Maosh, Ijara, Kommunal, Boshqaruv)
                     </td>
                     {activePnlSeries.opexByMonth.map((val, mIdx) => (
-                      <td key={mIdx} className="py-2.5 px-3 text-right tabular-nums border-r border-slate-200 text-slate-800">
+                      <td
+                        key={mIdx}
+                        onClick={() => pnlMode === 'cash' && val > 0 && openDrilldown({
+                          title: `OPEX (Operatsion xarajatlar) — ${MONTHS_UZ[mIdx]} ${year}`,
+                          monthIndex: mIdx,
+                          rowKey: 'opex',
+                          type: 'expense'
+                        })}
+                        className={`py-2.5 px-3 text-right tabular-nums border-r border-slate-200 text-slate-800 ${
+                          pnlMode === 'cash' && val > 0 ? 'cursor-pointer hover:bg-slate-100' : ''
+                        }`}
+                      >
                         {val > 0 ? `-${fmt(val)}` : '0'}
                       </td>
                     ))}
-                    <td className="py-2.5 px-3 text-right tabular-nums border-r border-slate-200 text-slate-900">
+                    <td
+                      onClick={() => pnlMode === 'cash' && activePnlSeries.totalOpex > 0 && openDrilldown({
+                        title: `OPEX (Operatsion xarajatlar) — ${year}-yil`,
+                        monthIndex: 'all',
+                        rowKey: 'opex',
+                        type: 'expense'
+                      })}
+                      className={`py-2.5 px-3 text-right tabular-nums border-r border-slate-200 text-slate-900 ${
+                        pnlMode === 'cash' && activePnlSeries.totalOpex > 0 ? 'cursor-pointer hover:bg-slate-100' : ''
+                      }`}
+                    >
                       -{fmt(activePnlSeries.totalOpex)}
                     </td>
                     <td className="py-2.5 px-2.5 text-right tabular-nums text-slate-600">
@@ -1578,11 +1986,32 @@ export default function FinancePage() {
                       • Mehnatga haq to'lash fondi (Зарплата — {pnlMode === 'accrual' ? 'Hisoblangan' : "To'langan"})
                     </td>
                     {activePnlSeries.payrollByMonth.map((val, mIdx) => (
-                      <td key={mIdx} className="py-2 px-3 text-right tabular-nums border-r border-slate-100 text-slate-800">
+                      <td
+                        key={mIdx}
+                        onClick={() => pnlMode === 'cash' && val > 0 && openDrilldown({
+                          title: `Mehnatga haq to'lash fondi — ${MONTHS_UZ[mIdx]} ${year}`,
+                          monthIndex: mIdx,
+                          rowKey: 'opex_payroll',
+                          type: 'expense'
+                        })}
+                        className={`py-2 px-3 text-right tabular-nums border-r border-slate-100 text-slate-800 ${
+                          pnlMode === 'cash' && val > 0 ? 'cursor-pointer hover:bg-slate-100' : ''
+                        }`}
+                      >
                         {val > 0 ? fmt(val) : '0'}
                       </td>
                     ))}
-                    <td className="py-2 px-3 text-right font-bold tabular-nums border-r border-slate-200">
+                    <td
+                      onClick={() => pnlMode === 'cash' && activePnlSeries.totalPayroll > 0 && openDrilldown({
+                        title: `Mehnatga haq to'lash fondi — ${year}-yil`,
+                        monthIndex: 'all',
+                        rowKey: 'opex_payroll',
+                        type: 'expense'
+                      })}
+                      className={`py-2 px-3 text-right font-bold tabular-nums border-r border-slate-200 ${
+                        pnlMode === 'cash' && activePnlSeries.totalPayroll > 0 ? 'cursor-pointer hover:bg-slate-100' : ''
+                      }`}
+                    >
                       {fmt(activePnlSeries.totalPayroll)}
                     </td>
                     <td className="py-2 px-2.5 text-right text-slate-600 tabular-nums">
@@ -1604,11 +2033,32 @@ export default function FinancePage() {
                         • {row.name}
                       </td>
                       {row.months.map((val, mIdx) => (
-                        <td key={mIdx} className="py-2 px-3 text-right tabular-nums border-r border-slate-100 text-slate-600">
+                        <td
+                          key={mIdx}
+                          onClick={() => val > 0 && openDrilldown({
+                            title: `${row.name} — ${MONTHS_UZ[mIdx]} ${year}`,
+                            monthIndex: mIdx,
+                            rowKey: row.key,
+                            type: 'expense'
+                          })}
+                          className={`py-2 px-3 text-right tabular-nums border-r border-slate-100 ${
+                            val > 0 ? 'text-slate-700 cursor-pointer hover:bg-slate-100' : 'text-slate-400'
+                          }`}
+                        >
                           {val > 0 ? fmt(val) : '0'}
                         </td>
                       ))}
-                      <td className="py-2 px-3 text-right font-semibold tabular-nums border-r border-slate-200">
+                      <td
+                        onClick={() => row.total > 0 && openDrilldown({
+                          title: `${row.name} — ${year}-yil`,
+                          monthIndex: 'all',
+                          rowKey: row.key,
+                          type: 'expense'
+                        })}
+                        className={`py-2 px-3 text-right font-semibold tabular-nums border-r border-slate-200 ${
+                          row.total > 0 ? 'cursor-pointer hover:bg-slate-100' : ''
+                        }`}
+                      >
                         {fmt(row.total)}
                       </td>
                       <td className="py-2 px-2.5 text-right text-slate-500 tabular-nums">
@@ -1648,11 +2098,32 @@ export default function FinancePage() {
                       4. Налоги и обязательные платежи (Soliqlar va Bank)
                     </td>
                     {activePnlSeries.totalTaxByMonth.map((val, mIdx) => (
-                      <td key={mIdx} className="py-2.5 px-3 text-right tabular-nums border-r border-slate-200 text-slate-800">
+                      <td
+                        key={mIdx}
+                        onClick={() => val > 0 && openDrilldown({
+                          title: `Soliqlar — ${MONTHS_UZ[mIdx]} ${year}`,
+                          monthIndex: mIdx,
+                          rowKey: 'taxes',
+                          type: 'expense'
+                        })}
+                        className={`py-2.5 px-3 text-right tabular-nums border-r border-slate-200 text-slate-800 ${
+                          val > 0 ? 'cursor-pointer hover:bg-slate-100' : ''
+                        }`}
+                      >
                         {val > 0 ? `-${fmt(val)}` : '0'}
                       </td>
                     ))}
-                    <td className="py-2.5 px-3 text-right tabular-nums border-r border-slate-200 text-slate-900">
+                    <td
+                      onClick={() => activePnlSeries.totalTax > 0 && openDrilldown({
+                        title: `Soliqlar — ${year}-yil`,
+                        monthIndex: 'all',
+                        rowKey: 'taxes',
+                        type: 'expense'
+                      })}
+                      className={`py-2.5 px-3 text-right tabular-nums border-r border-slate-200 text-slate-900 ${
+                        activePnlSeries.totalTax > 0 ? 'cursor-pointer hover:bg-slate-100' : ''
+                      }`}
+                    >
                       -{fmt(activePnlSeries.totalTax)}
                     </td>
                     <td className="py-2.5 px-2.5 text-right tabular-nums text-slate-600">
@@ -1667,11 +2138,32 @@ export default function FinancePage() {
                         • {row.name}
                       </td>
                       {row.months.map((val, mIdx) => (
-                        <td key={mIdx} className="py-2 px-3 text-right tabular-nums border-r border-slate-100 text-slate-600">
+                        <td
+                          key={mIdx}
+                          onClick={() => val > 0 && openDrilldown({
+                            title: `${row.name} — ${MONTHS_UZ[mIdx]} ${year}`,
+                            monthIndex: mIdx,
+                            rowKey: row.key,
+                            type: 'expense'
+                          })}
+                          className={`py-2 px-3 text-right tabular-nums border-r border-slate-100 ${
+                            val > 0 ? 'text-slate-700 cursor-pointer hover:bg-slate-100' : 'text-slate-400'
+                          }`}
+                        >
                           {val > 0 ? fmt(val) : '0'}
                         </td>
                       ))}
-                      <td className="py-2 px-3 text-right font-semibold tabular-nums border-r border-slate-200">
+                      <td
+                        onClick={() => row.total > 0 && openDrilldown({
+                          title: `${row.name} — ${year}-yil`,
+                          monthIndex: 'all',
+                          rowKey: row.key,
+                          type: 'expense'
+                        })}
+                        className={`py-2 px-3 text-right font-semibold tabular-nums border-r border-slate-200 ${
+                          row.total > 0 ? 'cursor-pointer hover:bg-slate-100' : ''
+                        }`}
+                      >
                         {fmt(row.total)}
                       </td>
                       <td className="py-2 px-2.5 text-right text-slate-500 tabular-nums">
@@ -1708,10 +2200,18 @@ export default function FinancePage() {
                   </tr>
 
                   {/* Investorlar ulushi */}
-                  {pnl.investorShares?.map((inv) => (
+                  {pnl.investorShares
+                    ?.filter((inv) => {
+                      if (selectedBranch === 'company') return false;
+                      if (selectedBranch !== 'all') {
+                        return inv.branchIds?.includes(Number(selectedBranch)) || inv.total > 0;
+                      }
+                      return inv.total > 0;
+                    })
+                    .map((inv) => (
                     <tr key={inv.id} className="bg-white text-slate-800 font-medium">
                       <td className="py-2 px-4 sticky left-0 bg-white z-10 border-r border-slate-200">
-                        Investor ulushi: {inv.name} ({inv.sharePercentage}%)
+                        Investor ulushi: {inv.name} ({inv.sharePercentage}%, UK 15% dan keyin)
                       </td>
                       {inv.months.map((val, mIdx) => (
                         <td key={mIdx} className="py-2 px-3 text-right tabular-nums border-r border-slate-100">

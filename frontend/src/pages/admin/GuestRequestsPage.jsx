@@ -31,10 +31,24 @@ import { io } from 'socket.io-client';
 export default function GuestRequestsPage() {
   const { user } = useAuth();
 
+  const isSuperOrOwner = user?.role === 'superadmin' || user?.role === 'owner';
+  const isAlertRole = Boolean(user && ['admin', 'director'].includes(user.role));
+
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [soundEnabled, setSoundEnabled] = useState(() => Boolean(user && ['admin', 'director'].includes(user.role)));
+  const soundEnabledRef = useRef(soundEnabled);
+
+  useEffect(() => {
+    if (!isAlertRole) {
+      setSoundEnabled(false);
+    }
+  }, [isAlertRole]);
+
+  useEffect(() => {
+    soundEnabledRef.current = isAlertRole && soundEnabled;
+  }, [isAlertRole, soundEnabled]);
 
   // Filters
   const [statusFilter, setStatusFilter] = useState('all'); // all | pending | in_progress | resolved
@@ -42,8 +56,6 @@ export default function GuestRequestsPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedBranchId, setSelectedBranchId] = useState(user?.branchId || '');
   const [branches, setBranches] = useState([]);
-  
-  const isSuperOrOwner = user?.role === 'superadmin' || user?.role === 'owner';
 
   useEffect(() => {
     if (isSuperOrOwner) {
@@ -84,8 +96,9 @@ export default function GuestRequestsPage() {
   };
 
   // Synthesize pleasant hotel concierge bell chime (F5 -> A5 -> C6)
-  const playChimeSound = () => {
-    if (!soundEnabled) return;
+  const playChimeSound = (force = false) => {
+    if (!isAlertRole) return;
+    if (!force && !soundEnabledRef.current) return;
     try {
       initAudio();
       const audioCtx = audioCtxRef.current || new (window.AudioContext || window.webkitAudioContext)();
@@ -145,7 +158,7 @@ export default function GuestRequestsPage() {
             }
           }
 
-          if (hasNewPending) {
+          if (hasNewPending && isAlertRole) {
             playChimeSound();
             toast('Yangi xona xabari keldi! 🛎️', {
               icon: '🔔',
@@ -176,12 +189,14 @@ export default function GuestRequestsPage() {
     socket.on('new_guest_request', (data) => {
       const isTargetBranch = !selectedBranchId || data?.branchId === Number(selectedBranchId);
       if (isTargetBranch) {
-        playChimeSound();
-        toast('Yangi xona xabari keldi! 🛎️', {
-          icon: '🔔',
-          position: 'top-right',
-          duration: 5000
-        });
+        if (isAlertRole) {
+          playChimeSound();
+          toast('Yangi xona xabari keldi! 🛎️', {
+            icon: '🔔',
+            position: 'top-right',
+            duration: 5000
+          });
+        }
         fetchRequests();
       }
     });
@@ -315,16 +330,16 @@ export default function GuestRequestsPage() {
     return new Date(r.resolvedAt).toISOString().slice(0, 10) === today;
   }).length;
 
-  // Periodic alert chime until receptionist clicks "Olish"
+  // Periodic alert chime until receptionist clicks "Olish" (faqat admin va direktor uchun)
   useEffect(() => {
-    if (!soundEnabled || pendingCount === 0) return;
+    if (!isAlertRole || !soundEnabled || pendingCount === 0) return;
 
     const alertInterval = setInterval(() => {
       playChimeSound();
     }, 12000); // Repeats every 12 seconds as long as pending requests exist
 
     return () => clearInterval(alertInterval);
-  }, [pendingCount, soundEnabled]);
+  }, [isAlertRole, pendingCount, soundEnabled]);
 
   // Client-side Filtered list (Never loses count when switching tabs!)
   const filteredRequests = requests.filter((r) => {
@@ -360,41 +375,45 @@ export default function GuestRequestsPage() {
         </div>
 
         <div className="flex items-center gap-2.5">
-          {/* Sound Toggle & Test */}
-          <div className="flex items-center gap-1 bg-slate-50 border border-slate-200 rounded-xl p-1">
-            <button
-              onClick={() => {
-                initAudio();
-                setSoundEnabled(!soundEnabled);
-                if (!soundEnabled) {
-                  playChimeSound();
-                }
-              }}
-              className={`p-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all ${
-                soundEnabled
-                  ? 'bg-amber-500 text-white shadow-xs'
-                  : 'bg-transparent text-slate-400 hover:text-slate-600'
-              }`}
-              title={soundEnabled ? "Ovoz yoqilgan (O'chirish)" : "Ovoz o'chirilgan (Yoqish)"}
-            >
-              {soundEnabled ? <Volume2 size={15} /> : <VolumeX size={15} />}
-              <span className="hidden md:inline">{soundEnabled ? 'Ovoz yoqilgan' : "Ovoz o'chiq"}</span>
-            </button>
-
-            {soundEnabled && (
+          {/* Sound Toggle & Test (faqat admin va direktor uchun) */}
+          {isAlertRole && (
+            <div className="flex items-center gap-1 bg-slate-50 border border-slate-200 rounded-xl p-1">
               <button
                 onClick={() => {
                   initAudio();
-                  playChimeSound();
-                  toast('Qo‘ng‘iroq ovozi sinab ko‘rildi 🛎️', { icon: '🔔', position: 'top-right' });
+                  const next = !soundEnabled;
+                  setSoundEnabled(next);
+                  soundEnabledRef.current = next;
+                  if (next) {
+                    playChimeSound(true);
+                  }
                 }}
-                className="px-2 py-1 text-[11px] font-bold text-amber-700 hover:bg-amber-100/60 rounded-lg transition-colors"
-                title="Qo'ng'iroq ovozini sinash"
+                className={`p-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all ${
+                  soundEnabled
+                    ? 'bg-amber-500 text-white shadow-xs'
+                    : 'bg-transparent text-slate-400 hover:text-slate-600'
+                }`}
+                title={soundEnabled ? "Ovoz yoqilgan (O'chirish)" : "Ovoz o'chirilgan (Yoqish)"}
               >
-                Sinash 🔔
+                {soundEnabled ? <Volume2 size={15} /> : <VolumeX size={15} />}
+                <span className="hidden md:inline">{soundEnabled ? 'Ovoz yoqilgan' : "Ovoz o'chiq"}</span>
               </button>
-            )}
-          </div>
+
+              {soundEnabled && (
+                <button
+                  onClick={() => {
+                    initAudio();
+                    playChimeSound(true);
+                    toast('Qo‘ng‘iroq ovozi sinab ko‘rildi 🛎️', { icon: '🔔', position: 'top-right' });
+                  }}
+                  className="px-2 py-1 text-[11px] font-bold text-amber-700 hover:bg-amber-100/60 rounded-lg transition-colors"
+                  title="Qo'ng'iroq ovozini sinash"
+                >
+                  Sinash 🔔
+                </button>
+              )}
+            </div>
+          )}
 
           {/* Refresh Button */}
           <button

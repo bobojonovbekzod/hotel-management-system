@@ -7,6 +7,7 @@ const { PrismaClient } = require('@prisma/client');
 const { authenticate, authorize } = require('../middleware/auth');
 const marketing = require('../services/marketingService');
 const comments = require('../services/commentsService');
+const eskiz = require('../services/eskizService');
 
 const router = express.Router();
 const prisma = new PrismaClient();
@@ -395,6 +396,429 @@ router.post('/posts/:id/cancel', async (req, res) => {
     res.json({ success: true, data: publicPost(await prisma.socialPost.findUnique({ where: { id: post.id } })) });
   } catch (error) {
     fail(res, error, 'Bekor qilishda xatolik');
+  }
+});
+
+// ---------------------------------------------------------------- SMS Xabarnomalar va Rassilka (Eskiz.uz)
+function normalizePersonKey(g) {
+  const fn = (g.firstName || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const ln = (g.lastName || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const pass = (g.passportNumber || '').trim().toUpperCase();
+  const phone = eskiz.normalizeUzPhone(g.phone);
+  if (phone) return `PHONE:${phone}`;
+  if (pass && pass.length >= 6) return `PASS:${pass}`;
+  return `NAME:${fn}|${ln}`;
+}
+
+router.get('/sms/overview', async (req, res) => {
+  try {
+    const [branches, bookings, activeStaff, account] = await Promise.all([
+      prisma.branch.findMany({ where: { companyId: req.user.companyId }, orderBy: { id: 'asc' } }),
+      prisma.booking.findMany({
+        where: { companyId: req.user.companyId },
+        select: {
+          id: true,
+          branchId: true,
+          primaryGuest: {
+            select: { id: true, firstName: true, lastName: true, phone: true, passportNumber: true },
+          },
+          additionalGuests: {
+            select: {
+              guest: {
+                select: { id: true, firstName: true, lastName: true, phone: true, passportNumber: true },
+              },
+            },
+          },
+        },
+      }),
+      prisma.user.findMany({
+        where: {
+          companyId: req.user.companyId,
+          isActive: true,
+          role: { not: 'superadmin' },
+        },
+        select: {
+          id: true,
+          name: true,
+          role: true,
+          phone: true,
+          birthDate: true,
+          branchId: true,
+          branch: { select: { id: true, name: true } },
+        },
+        orderBy: { name: 'asc' },
+      }),
+      eskiz.getAccountStatus(),
+    ]);
+
+    const branchMap = {};
+    for (const br of branches) {
+      branchMap[br.id] = {
+        id: br.id,
+        name: br.name,
+        bookings: 0,
+        uniquePersons: new Set(),
+        uniquePhones: new Set(),
+      };
+    }
+
+    const globalPersons = new Set();
+    const globalPhones = new Set();
+
+    for (const b of bookings) {
+      const st = branchMap[b.branchId];
+      if (!st) continue;
+      st.bookings++;
+
+      const list = [];
+      if (b.primaryGuest) list.push(b.primaryGuest);
+      for (const ag of b.additionalGuests || []) {
+        if (ag.guest) list.push(ag.guest);
+      }
+
+      for (const g of list) {
+        const pKey = normalizePersonKey(g);
+        st.uniquePersons.add(pKey);
+        globalPersons.add(pKey);
+
+        const validPhone = eskiz.normalizeUzPhone(g.phone);
+        if (validPhone) {
+          st.uniquePhones.add(validPhone);
+          globalPhones.add(validPhone);
+        }
+      }
+    }
+
+    const branchStats = branches.map((br) => {
+      const s = branchMap[br.id];
+      const uniqueGuests = s.uniquePersons.size;
+      const validPhones = s.uniquePhones.size;
+      return {
+        branchId: br.id,
+        branchName: br.name,
+        bookings: s.bookings,
+        uniqueGuests,
+        validPhones,
+        validPercent: uniqueGuests > 0 ? Number(((validPhones / uniqueGuests) * 100).toFixed(1)) : 0,
+      };
+    });
+
+    // Staff & Birthday calculations (Tashkent timezone)
+    const nowTash = new Date(Date.now() + 5 * 60 * 60 * 1000);
+    const curYear = nowTash.getUTCFullYear();
+    const curMonth = nowTash.getUTCMonth() + 1;
+    const curDay = nowTash.getUTCDate();
+    const todayUtc = Date.UTC(curYear, curMonth - 1, curDay);
+
+    const cfg = eskiz.readConfig();
+    const sentLog = cfg.birthdaySentLog || {};
+
+    const staffList = activeStaff.map((u) => {
+      const validPhone = eskiz.normalizeUzPhone(u.phone);
+      let bMonth = null;
+      let bDay = null;
+      let daysUntilBirthday = null;
+      let isBirthdayToday = false;
+      let nextBirthdayStr = null;
+
+      if (u.birthDate) {
+        const bd = new Date(u.birthDate);
+        bMonth = bd.getUTCMonth() + 1;
+        bDay = bd.getUTCDate();
+        isBirthdayToday = bMonth === curMonth && bDay === curDay;
+
+        let nextBdayUtc = Date.UTC(curYear, bMonth - 1, bDay);
+        if (nextBdayUtc < todayUtc) {
+          nextBdayUtc = Date.UTC(curYear + 1, bMonth - 1, bDay);
+        }
+        daysUntilBirthday = Math.round((nextBdayUtc - todayUtc) / 86400000);
+        nextBirthdayStr = `${String(bDay).padStart(2, '0')}.${String(bMonth).padStart(2, '0')}`;
+      }
+
+      return {
+        id: u.id,
+        name: u.name,
+        role: u.role,
+        branchId: u.branchId,
+        branchName: u.branch?.name || 'Bosh ofis',
+        phone: u.phone || '',
+        validPhone: validPhone ? `+${validPhone}` : null,
+        birthDate: u.birthDate,
+        nextBirthdayStr,
+        daysUntilBirthday,
+        isBirthdayToday,
+        birthdaySmsSentThisYear: Boolean(sentLog[`${curYear}_${u.id}`]),
+      };
+    });
+
+    const staffWithValidPhones = staffList.filter((s) => s.validPhone);
+    const staffWithBirthDate = staffList.filter((s) => s.birthDate);
+    const upcomingBirthdays = [...staffWithBirthDate].sort((a, b) => (a.daysUntilBirthday ?? 999) - (b.daysUntilBirthday ?? 999));
+
+    res.json({
+      success: true,
+      data: {
+        account,
+        totals: {
+          totalBookings: bookings.length,
+          uniqueGuests: globalPersons.size,
+          validPhones: globalPhones.size,
+          validPercent: globalPersons.size > 0 ? Number(((globalPhones.size / globalPersons.size) * 100).toFixed(1)) : 0,
+        },
+        branches: branchStats,
+        staff: {
+          totalActive: staffList.length,
+          validPhonesCount: staffWithValidPhones.length,
+          withBirthDateCount: staffWithBirthDate.length,
+          todayBirthdaysCount: staffList.filter((s) => s.isBirthdayToday).length,
+          autoBirthdayEnabled: cfg.autoBirthdayEnabled,
+          birthdayTemplate: cfg.birthdayTemplate || eskiz.DEFAULT_BIRTHDAY_TEMPLATE,
+          list: staffList,
+          upcomingBirthdays,
+        },
+        history: eskiz.readHistory(),
+      },
+    });
+  } catch (error) {
+    fail(res, error, 'SMS ma’lumotlarini yuklashda xatolik');
+  }
+});
+
+router.post('/sms/config', authorize('owner', 'superadmin'), async (req, res) => {
+  try {
+    const { email, secretKey, from } = req.body || {};
+    if (!email || !email.trim()) return bad(res, 'Eskiz email manzilini kiriting');
+
+    const cur = eskiz.readConfig();
+    const nextSecret = secretKey && secretKey.trim() && secretKey !== '••••••••' ? secretKey.trim() : cur.secretKey;
+    if (!nextSecret) return bad(res, 'Eskiz Secret Key (API parol) ni kiriting');
+
+    eskiz.writeConfig({
+      email: email.trim(),
+      secretKey: nextSecret,
+      from: (from || '4546').trim(),
+      token: '',
+      tokenSavedAt: 0,
+    });
+
+    const account = await eskiz.getAccountStatus();
+    res.json({
+      success: true,
+      data: account,
+      message: account.connected ? 'Eskiz.uz muvaffaqiyatli ulandi!' : 'Sozlamalar saqlandi (Eskiz bilan ulanishni tekshiring)',
+    });
+  } catch (error) {
+    fail(res, error, 'Eskiz sozlamalarini saqlashda xatolik');
+  }
+});
+
+router.get('/sms/templates', async (req, res) => {
+  try {
+    const list = await eskiz.getTemplates();
+    res.json({ success: true, data: list });
+  } catch (error) {
+    fail(res, error, 'Shablonlarni olishda xatolik');
+  }
+});
+
+router.post('/sms/templates', async (req, res) => {
+  try {
+    const text = (req.body?.template || '').trim();
+    if (!text || text.length < 10) return bad(res, 'Shablon matni kamida 10 ta belgidan iborat bo‘lishi kerak');
+    const data = await eskiz.submitTemplate(text);
+    res.json({ success: true, data, message: 'Shablon Eskiz.uz moderatsiyasiga yuborildi!' });
+  } catch (error) {
+    fail(res, error, 'Shablonni moderatsiyaga yuborishda xatolik');
+  }
+});
+
+router.post('/sms/send', authorize('owner', 'superadmin', 'marketer'), async (req, res) => {
+  try {
+    const { mode, branchIds, testPhone, message } = req.body || {};
+    const text = (message || '').trim();
+    if (!text) return bad(res, 'SMS matnini kiriting');
+
+    if (mode === 'test') {
+      if (!testPhone) return bad(res, 'Test yuborish uchun telefon raqam kiriting');
+      const out = await eskiz.sendBatchSms([testPhone], text, {
+        branchLabel: `Test (${testPhone})`,
+        userName: req.user.name,
+      });
+      return res.json({
+        success: true,
+        data: out,
+        message: 'Test SMS muvaffaqiyatli yuborildi!',
+      });
+    }
+
+    // Collect phones from selected branches or all branches
+    const isAll = !Array.isArray(branchIds) || branchIds.length === 0 || branchIds.includes('all');
+    const whereBooking = {
+      companyId: req.user.companyId,
+      ...(isAll ? {} : { branchId: { in: branchIds.map(Number).filter(Boolean) } }),
+    };
+
+    const [bookings, branches] = await Promise.all([
+      prisma.booking.findMany({
+        where: whereBooking,
+        select: {
+          primaryGuest: { select: { phone: true } },
+          additionalGuests: { select: { guest: { select: { phone: true } } } },
+        },
+      }),
+      prisma.branch.findMany({ where: { companyId: req.user.companyId } }),
+    ]);
+
+    const phoneSet = new Set();
+    for (const b of bookings) {
+      if (b.primaryGuest?.phone) {
+        const p = eskiz.normalizeUzPhone(b.primaryGuest.phone);
+        if (p) phoneSet.add(p);
+      }
+      for (const ag of b.additionalGuests || []) {
+        if (ag.guest?.phone) {
+          const p = eskiz.normalizeUzPhone(ag.guest.phone);
+          if (p) phoneSet.add(p);
+        }
+      }
+    }
+
+    const phones = Array.from(phoneSet);
+    if (phones.length === 0) {
+      return bad(res, 'Tanlangan filiallarda yaroqli telefon raqamlar topilmadi');
+    }
+
+    const branchLabel = isAll
+      ? 'Barcha filiallar'
+      : branches
+          .filter((b) => branchIds.map(Number).includes(b.id))
+          .map((b) => b.name)
+          .join(', ');
+
+    const out = await eskiz.sendBatchSms(phones, text, {
+      branchLabel,
+      userName: req.user.name,
+    });
+
+    res.json({
+      success: true,
+      data: out,
+      message: `${phones.length} ta mijozga SMS rassilka yuborildi!`,
+    });
+  } catch (error) {
+    fail(res, error, 'SMS yuborishda xatolik');
+  }
+});
+
+// Faol xodimlar tug'ilgan kuni avtomatik sozlamalarini saqlash
+router.post('/sms/staff/birthday-config', authorize('owner', 'superadmin', 'marketer'), async (req, res) => {
+  try {
+    const { autoBirthdayEnabled, birthdayTemplate } = req.body || {};
+    const patch = {};
+    if (autoBirthdayEnabled !== undefined) {
+      patch.autoBirthdayEnabled = Boolean(autoBirthdayEnabled);
+    }
+    if (birthdayTemplate !== undefined) {
+      const cleanTpl = String(birthdayTemplate).trim();
+      if (cleanTpl.length < 10) return bad(res, 'Tabrik shabloni kamida 10 ta belgidan iborat bo‘lishi kerak');
+      patch.birthdayTemplate = cleanTpl;
+    }
+    const updated = eskiz.writeConfig(patch);
+    res.json({
+      success: true,
+      data: {
+        autoBirthdayEnabled: updated.autoBirthdayEnabled,
+        birthdayTemplate: updated.birthdayTemplate,
+      },
+      message: 'Xodimlar tug‘ilgan kuni SMS sozlamalari saqlandi!',
+    });
+  } catch (error) {
+    fail(res, error, 'Sozlamalarni saqlashda xatolik');
+  }
+});
+
+// Faol xodimlarga SMS yuborish (bitta xodimga tabrik yoki tanlangan filial/rol xodimlariga)
+router.post('/sms/staff/send', authorize('owner', 'superadmin', 'marketer'), async (req, res) => {
+  try {
+    const { userIds, branchIds, roles, message, isBirthdayCongrats } = req.body || {};
+    const rawText = (message || '').trim();
+    if (!rawText) return bad(res, 'SMS matnini kiriting');
+
+    const whereUser = {
+      companyId: req.user.companyId,
+      isActive: true,
+      role: { not: 'superadmin' },
+    };
+
+    if (Array.isArray(userIds) && userIds.length > 0) {
+      whereUser.id = { in: userIds.map(Number).filter(Boolean) };
+    } else {
+      if (Array.isArray(branchIds) && branchIds.length > 0 && !branchIds.includes('all')) {
+        whereUser.branchId = { in: branchIds.map(Number).filter(Boolean) };
+      }
+      if (Array.isArray(roles) && roles.length > 0 && !roles.includes('all')) {
+        whereUser.role = { in: roles };
+      }
+    }
+
+    const staff = await prisma.user.findMany({
+      where: whereUser,
+      include: { branch: { select: { id: true, name: true } } },
+    });
+
+    const items = [];
+    const seenPhones = new Set();
+    for (const u of staff) {
+      const validPhone = eskiz.normalizeUzPhone(u.phone);
+      if (!validPhone || seenPhones.has(validPhone)) continue;
+      seenPhones.add(validPhone);
+
+      const personalized = rawText
+        .replace(/\{name\}|\{ism\}/gi, (u.name || 'Hamkasb').trim())
+        .replace(/\{branch\}|\{filial\}/gi, u.branch?.name || 'Family Hotel')
+        .replace(/[‘’`ʻʼ]/g, "'");
+
+      items.push({
+        userId: u.id,
+        name: u.name,
+        phone: validPhone,
+        text: personalized,
+      });
+    }
+
+    if (items.length === 0) {
+      return bad(res, 'Tanlangan faol xodimlarda SMS ga yaroqli telefon raqam topilmadi');
+    }
+
+    const out = await eskiz.sendPersonalizedSmsList(items, {
+      type: isBirthdayCongrats ? 'staff_birthday' : 'staff_batch',
+      branchLabel:
+        items.length === 1
+          ? `Xodim: ${items[0].name}`
+          : `Faol xodimlar (${items.length} nafar)`,
+      sampleMessage: items[0].text,
+      userName: req.user.name,
+    });
+
+    if (isBirthdayCongrats) {
+      const nowTash = new Date(Date.now() + 5 * 60 * 60 * 1000);
+      const curYear = nowTash.getUTCFullYear();
+      const dateStr = nowTash.toISOString().slice(0, 10);
+      const cfg = eskiz.readConfig();
+      const sentLog = { ...(cfg.birthdaySentLog || {}) };
+      for (const it of items) {
+        sentLog[`${curYear}_${it.userId}`] = dateStr;
+      }
+      eskiz.writeConfig({ birthdaySentLog: sentLog });
+    }
+
+    res.json({
+      success: true,
+      data: out,
+      message: `${items.length} nafar faol xodimga SMS yuborildi!`,
+    });
+  } catch (error) {
+    fail(res, error, 'Xodimlarga SMS yuborishda xatolik');
   }
 });
 

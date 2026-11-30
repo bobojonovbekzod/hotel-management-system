@@ -146,12 +146,33 @@ router.post('/', authenticate, authorize('admin', 'director', 'owner'), async (r
       }
     }
 
-    if (shiftId && !isComp) {
-      const activeShift = await prisma.shift.findUnique({
-        where: { id: parseInt(shiftId) }
-      });
-      if (activeShift && activeShift.startTime) {
-        const shiftStart = new Date(activeShift.startTime);
+    let resolvedShift = null;
+    if (!isComp) {
+      if (shiftId) {
+        resolvedShift = await prisma.shift.findFirst({
+          where: {
+            id: parseInt(shiftId),
+            status: 'active',
+            ...(targetBranchId ? { branchId: targetBranchId } : {}),
+            ...(req.user.role === 'admin' ? { adminId: req.user.id } : {})
+          }
+        });
+      }
+      if (!resolvedShift && req.user?.id) {
+        resolvedShift = await prisma.shift.findFirst({
+          where: {
+            adminId: req.user.id,
+            status: 'active',
+            ...(targetBranchId ? { branchId: targetBranchId } : {})
+          },
+          orderBy: { startTime: 'desc' }
+        });
+      }
+      if (req.user.role === 'admin' && !resolvedShift) {
+        return res.status(403).json({ success: false, message: 'Avval smena boshlang!' });
+      }
+      if (resolvedShift && resolvedShift.startTime) {
+        const shiftStart = new Date(resolvedShift.startTime);
         // Calculate business date of shift (if startTime < 08:00 AM, it belongs to previous calendar day)
         const businessDate = new Date(shiftStart);
         if (shiftStart.getHours() < 8) {
@@ -166,7 +187,7 @@ router.post('/', authenticate, authorize('admin', 'director', 'owner'), async (r
         companyId: req.user.companyId || 1,
         branchId: targetBranchId,
         adminId: req.user.id,
-        shiftId: (shiftId && !isComp) ? parseInt(shiftId) : null,
+        shiftId: resolvedShift ? resolvedShift.id : null,
         categoryId: parseInt(categoryId),
         amount: parseFloat(amount),
         description,

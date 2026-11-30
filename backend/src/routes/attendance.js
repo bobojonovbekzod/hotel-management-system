@@ -20,11 +20,21 @@ const findOpenAttendance = (userId, now) => prisma.attendance.findFirst({
   orderBy: { checkIn: 'desc' }
 });
 
+// Agar tungi smena xodimi yarim tundan keyin (00:00–05:59 oralig'ida) check-in qilsa,
+// bu kechagi tungi smenaning ish sanasi (workDate) hisoblanadi.
+const getCleanerWorkDate = (now = new Date()) => {
+  const d = new Date(now);
+  if (d.getHours() < 6) {
+    d.setDate(d.getDate() - 1);
+  }
+  return new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), 12, 0, 0, 0));
+};
+
 // GET /api/attendance/my-status - User's current attendance status
 router.get('/my-status', authenticate, async (req, res) => {
   try {
     const now = new Date();
-    const today = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate(), 12, 0, 0, 0));
+    const today = getCleanerWorkDate(now);
 
     const openRecord = await findOpenAttendance(req.user.id, now);
     const record = openRecord || await prisma.attendance.findFirst({
@@ -117,9 +127,12 @@ router.post('/webcam-checkin', authenticate, authorize('admin', 'director', 'sup
     if (!targetUser) return res.status(404).json({ success: false, message: 'Foydalanuvchi topilmadi' });
 
     const now = new Date();
-    // UTC noon date to prevent timezone shift issues across matrix queries
-    const today = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate(), 12, 0, 0, 0));
-    
+    const today = getCleanerWorkDate(now);
+    const openRecord = await findOpenAttendance(targetUser.id, now);
+    const record = openRecord || await prisma.attendance.findFirst({
+      where: { userId: targetUser.id, workDate: today }
+    });
+
     // Agar director yoki owner bo'lsa targetUser.branchId orqali davomat qilamiz. Admin uchun req.user.branchId
     const branchId = req.user.branchId || targetUser.branchId || 1;
 
@@ -263,8 +276,7 @@ router.post('/web-photo', authenticate, express.json({ limit: '10mb' }), async (
     if (!targetUser) return res.status(404).json({ success: false, message: 'Xodim topilmadi' });
 
     const now = new Date();
-    // UTC noon date to prevent timezone shift issues across matrix queries
-    const today = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate(), 12, 0, 0, 0));
+    const today = getCleanerWorkDate(now);
 
     const openRecord = await findOpenAttendance(targetUser.id, now);
     if (action === 'checkin' && openRecord) {

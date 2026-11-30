@@ -30,6 +30,7 @@ const CompaniesPage = lazy(() => import('./pages/superadmin/CompaniesPage'));
 const OwnerDashboard = lazy(() => import('./pages/owner/DashboardPage'));
 const AIAssistantPage = lazy(() => import('./pages/owner/AIAssistantPage'));
 const MarketingPage = lazy(() => import('./pages/marketing/MarketingPage'));
+const MarketingSmsPage = lazy(() => import('./pages/marketing/MarketingSms'));
 const BranchesPage = lazy(() => import('./pages/owner/BranchesPage'));
 const RoomsPage = lazy(() => import('./pages/owner/RoomsPage'));
 const ShiftIssuesPage = lazy(() => import('./pages/owner/ShiftIssuesPage'));
@@ -136,7 +137,17 @@ function AppRoutes() {
 
       <Route path="/investor/dashboard" element={
         <ProtectedRoute allowedRoles={['investor', 'owner', 'director']}>
-          <InvestorDashboardPage />
+          <InvestorDashboardPage view="dashboard" />
+        </ProtectedRoute>
+      } />
+      <Route path="/investor/cashflow" element={
+        <ProtectedRoute allowedRoles={['investor', 'owner', 'director']}>
+          <InvestorDashboardPage view="cashflow" />
+        </ProtectedRoute>
+      } />
+      <Route path="/investor/profit" element={
+        <ProtectedRoute allowedRoles={['investor', 'owner', 'director']}>
+          <InvestorDashboardPage view="profit" />
         </ProtectedRoute>
       } />
 
@@ -347,6 +358,11 @@ function AppRoutes() {
       <Route path="/marketing/dashboard" element={
         <ProtectedRoute allowedRoles={['marketer', 'owner', 'superadmin']}>
           <MarketingPage />
+        </ProtectedRoute>
+      } />
+      <Route path="/marketing/sms" element={
+        <ProtectedRoute allowedRoles={['marketer', 'owner', 'superadmin']}>
+          <MarketingSmsPage />
         </ProtectedRoute>
       } />
       <Route path="/owner/ai-assistant" element={

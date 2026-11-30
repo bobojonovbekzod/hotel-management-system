@@ -310,116 +310,88 @@ router.get('/report', authenticate, authorize('owner'), async (req, res) => {
       periodEnd = yearEnd;
     }
 
-    // 1. Filiallarni olish
-    const branches = await prisma.branch.findMany({
-      where: {
-        companyId,
-        isActive: true,
-        ...(req.user.role === 'director' && req.user.branchId ? { id: req.user.branchId } : {})
-      },
-      orderBy: { id: 'asc' },
-      select: { id: true, name: true, adminKpiTiers: true }
-    });
-    const branchIds = branches.map(b => b.id);
-
-    // 2. Xonalarni olish (bandlik, sig'im va RevPAR uchun)
-    const rooms = await prisma.room.findMany({
-      where: {
-        companyId,
-        ...(selectedBranchId ? { branchId: selectedBranchId } : {})
-      },
-      select: { id: true, branchId: true, roomNumber: true, pricePerNight: true, status: true }
-    });
-    const totalRoomsCount = isCompanyOnlyFilter ? 0 : rooms.length;
-
-    // 3. Barcha to'lovlarni olish (Boshlang'ich balansni ham aniq chiqarish uchun periodEnd gacha yoki yearEnd gacha)
+    // 1–4. Filiallar, Xonalar, To'lovlar va Xarajatlarni parallel olish (Tezkor javob uchun Promise.all)
     const maxQueryDate = periodEnd > yearEnd ? periodEnd : yearEnd;
-    const allPayments = isCompanyOnlyFilter ? [] : await prisma.payment.findMany({
-      where: {
-        booking: {
+    const directorBranchFilter = (req.user.role === 'director' && req.user.branchId) ? { branchId: req.user.branchId } : {};
+
+    const [branches, rooms, allPaymentsAllBranches, allExpensesAllBranches] = await Promise.all([
+      prisma.branch.findMany({
+        where: {
+          companyId,
+          isActive: true,
+          ...(req.user.role === 'director' && req.user.branchId ? { id: req.user.branchId } : {})
+        },
+        orderBy: { id: 'asc' },
+        select: { id: true, name: true, adminKpiTiers: true }
+      }),
+      prisma.room.findMany({
+        where: {
           companyId,
           ...(selectedBranchId ? { branchId: selectedBranchId } : {})
         },
-        createdAt: { lte: maxQueryDate }
-      },
-      select: {
-        id: true,
-        amount: true,
-        method: true,
-        type: true,
-        createdAt: true,
-        booking: {
-          select: {
-            id: true,
-            branchId: true
+        select: { id: true, branchId: true, roomNumber: true, pricePerNight: true, status: true }
+      }),
+      prisma.payment.findMany({
+        where: {
+          booking: {
+            companyId,
+            ...directorBranchFilter
+          },
+          createdAt: { lte: maxQueryDate }
+        },
+        select: {
+          id: true,
+          amount: true,
+          method: true,
+          type: true,
+          createdAt: true,
+          booking: {
+            select: {
+              id: true,
+              branchId: true
+            }
           }
         }
-      }
-    });
+      }),
+      prisma.expense.findMany({
+        where: {
+          companyId,
+          ...directorBranchFilter
+        },
+        select: {
+          id: true,
+          branchId: true,
+          categoryId: true,
+          amount: true,
+          description: true,
+          paymentSource: true,
+          isCompanyExpense: true,
+          expenseDate: true,
+          createdAt: true,
+          category: { select: { id: true, name: true } },
+          shift: { select: { startTime: true, shiftType: true } }
+        }
+      })
+    ]);
 
-    // Barcha filiallar bo'yicha 12 oylik svodka uchun (agar bitta filial tanlangan bo'lsa ham svodka jadvalida hamma filial ko'rinishi uchun)
-    const yearPaymentsAllBranches = (selectedBranchId || isCompanyOnlyFilter)
-      ? await prisma.payment.findMany({
-          where: {
-            booking: {
-              companyId,
-              ...(req.user.role === 'director' && req.user.branchId ? { branchId: req.user.branchId } : {})
-            },
-            createdAt: { gte: yearStart, lte: yearEnd }
-          },
-          select: {
-            amount: true,
-            method: true,
-            type: true,
-            createdAt: true,
-            booking: { select: { branchId: true } }
-          }
-        })
-      : allPayments.filter(p => p.createdAt >= yearStart && p.createdAt <= yearEnd);
+    const branchIds = branches.map(b => b.id);
+    const totalRoomsCount = isCompanyOnlyFilter ? 0 : rooms.length;
 
-    // 4. Barcha xarajatlarni olish
-    const expenseWhereFilter = {
-      companyId,
-      ...(selectedBranchId ? { branchId: selectedBranchId } : {}),
-      ...(isCompanyOnlyFilter ? { OR: [{ isCompanyExpense: true }, { branchId: null }] } : {})
-    };
+    const allPayments = isCompanyOnlyFilter
+      ? []
+      : selectedBranchId
+        ? allPaymentsAllBranches.filter(p => p.booking?.branchId === selectedBranchId)
+        : allPaymentsAllBranches;
 
-    const allExpenses = await prisma.expense.findMany({
-      where: expenseWhereFilter,
-      select: {
-        id: true,
-        branchId: true,
-        categoryId: true,
-        amount: true,
-        description: true,
-        paymentSource: true,
-        isCompanyExpense: true,
-        expenseDate: true,
-        createdAt: true,
-        category: { select: { id: true, name: true } },
-        shift: { select: { startTime: true, shiftType: true } }
-      }
-    });
+    const yearPaymentsAllBranches = allPaymentsAllBranches.filter(
+      p => p.createdAt >= yearStart && p.createdAt <= yearEnd
+    );
 
-    const allExpensesAllBranches = (selectedBranchId || isCompanyOnlyFilter)
-      ? await prisma.expense.findMany({
-          where: {
-            companyId,
-            ...(req.user.role === 'director' && req.user.branchId ? { branchId: req.user.branchId } : {})
-          },
-          select: {
-            id: true,
-            branchId: true,
-            amount: true,
-            paymentSource: true,
-            isCompanyExpense: true,
-            expenseDate: true,
-            createdAt: true,
-            category: { select: { id: true, name: true } },
-            shift: { select: { startTime: true, shiftType: true } }
-          }
-        })
-      : allExpenses;
+    const allExpenses = isCompanyOnlyFilter
+      ? allExpensesAllBranches.filter(e => e.isCompanyExpense || e.branchId === null)
+      : selectedBranchId
+        ? allExpensesAllBranches.filter(e => e.branchId === selectedBranchId)
+        : allExpensesAllBranches;
 
     // 5. Cash Flow: Filiallar kesimida 12 oylik Svodka (2-rasmdagi `Cash` jadvali)
     const branchMatrixMap = {};
@@ -843,6 +815,10 @@ router.get('/report', authenticate, authorize('owner'), async (req, res) => {
     const additionalServicesTotal = additionalServicesMonths.reduce((a, b) => a + b, 0);
 
     const netCashFlowByMonth = totalIncomeByMonth.map((inc, idx) => inc - totalExpenseByMonth[idx]);
+    // Boshqaruv kompaniyasi daromadi (Управляющая компания — Sof foydaning 15% i, agar sof foyda > 0 bo'lsa)
+    const managementFeePercent = 15;
+    const managementFeeByMonth = netCashFlowByMonth.map(net => (net > 0 ? Math.round(net * (managementFeePercent / 100)) : 0));
+    const grandTotalManagementFee = managementFeeByMonth.reduce((a, b) => a + b, 0);
     // Kassadagi ostatka pul (har bir oy uchun):
     // Umumiy tushum - (QR + Terminal + Karta + Perechisleniya) - Naqd xarajat - Inkassatsiya = Naqd tushum - Naqd xarajat - Inkassatsiya
     const kassaOstatkaByMonth = totalIncomeByMonth.map((inc, idx) => {
@@ -953,53 +929,55 @@ router.get('/report', authenticate, authorize('owner'), async (req, res) => {
     });
     const staffIds = staffUsers.map(u => u.id);
 
-    const salaryHistories = await prisma.userSalaryHistory.findMany({
-      where: {
-        userId: { in: staffIds },
-        month: { startsWith: `${year}-` }
-      }
-    });
+    const calYearStart = new Date(year, 0, 1);
+    const calYearEnd = new Date(year, 11, 31, 23, 59, 59, 999);
+
+    const [salaryHistories, yearClosedShifts, yearAttendances, yearCleanings, yearPayrollTxs] = await Promise.all([
+      prisma.userSalaryHistory.findMany({
+        where: {
+          userId: { in: staffIds },
+          month: { startsWith: `${year}-` }
+        }
+      }),
+      prisma.shift.findMany({
+        where: {
+          companyId,
+          status: 'closed',
+          createdAt: { gte: calYearStart, lte: calYearEnd }
+        },
+        select: { id: true, adminId: true, branchId: true, shiftType: true, totalIncome: true, createdAt: true }
+      }),
+      prisma.attendance.findMany({
+        where: {
+          companyId,
+          userId: { in: staffIds },
+          workDate: { gte: calYearStart, lte: calYearEnd }
+        },
+        select: { userId: true, branchId: true, workDate: true }
+      }),
+      prisma.cleaningTask.findMany({
+        where: {
+          companyId,
+          cleanerId: { in: staffIds },
+          status: 'completed',
+          createdAt: { gte: calYearStart, lte: calYearEnd }
+        },
+        select: { cleanerId: true, branchId: true, createdAt: true }
+      }),
+      prisma.payrollTransaction.findMany({
+        where: {
+          companyId,
+          userId: { in: staffIds },
+          date: { gte: calYearStart, lte: calYearEnd }
+        },
+        select: { userId: true, branchId: true, type: true, amount: true, date: true }
+      })
+    ]);
+
     const salaryHistoryMap = {};
     for (const sh of salaryHistories) {
       salaryHistoryMap[`${sh.userId}_${sh.month}`] = sh;
     }
-
-    const yearClosedShifts = await prisma.shift.findMany({
-      where: {
-        companyId,
-        status: 'closed',
-        createdAt: { gte: new Date(year, 0, 1), lte: new Date(year, 11, 31, 23, 59, 59, 999) }
-      },
-      select: { id: true, adminId: true, branchId: true, shiftType: true, totalIncome: true, createdAt: true }
-    });
-
-    const yearAttendances = await prisma.attendance.findMany({
-      where: {
-        companyId,
-        userId: { in: staffIds },
-        workDate: { gte: new Date(year, 0, 1), lte: new Date(year, 11, 31, 23, 59, 59, 999) }
-      },
-      select: { userId: true, branchId: true, workDate: true }
-    });
-
-    const yearCleanings = await prisma.cleaningTask.findMany({
-      where: {
-        companyId,
-        cleanerId: { in: staffIds },
-        status: 'completed',
-        createdAt: { gte: new Date(year, 0, 1), lte: new Date(year, 11, 31, 23, 59, 59, 999) }
-      },
-      select: { cleanerId: true, branchId: true, createdAt: true }
-    });
-
-    const yearPayrollTxs = await prisma.payrollTransaction.findMany({
-      where: {
-        companyId,
-        userId: { in: staffIds },
-        date: { gte: new Date(year, 0, 1), lte: new Date(year, 11, 31, 23, 59, 59, 999) }
-      },
-      select: { userId: true, branchId: true, type: true, amount: true, date: true }
-    });
 
     const accruedPayrollByMonth = Array(12).fill(0);
     const targetBalanceMonthIndex = selectedMonth ? selectedMonth - 1 : businessNow.getMonth();
@@ -1216,20 +1194,25 @@ router.get('/report', authenticate, authorize('owner'), async (req, res) => {
 
       const sharePct = inv.investorSharePercentage || 0;
       const monthsShare = Array(12).fill(0);
-      for (let m = 0; m < 12; m++) {
-        let baseNet = 0;
-        if (selectedBranchId) {
-          if (allowedIds.length === 0 || allowedIds.includes(selectedBranchId)) {
-            baseNet = Math.max(0, cashBasisPnl.netProfitByMonth[m]);
-          }
-        } else {
-          for (const bRow of branchMatrixRows) {
-            if (!bRow.isCompanyRow && (allowedIds.length === 0 || allowedIds.includes(bRow.branchId))) {
-              baseNet += Math.max(0, bRow.netMonths[m]);
+      if (!isCompanyOnlyFilter) {
+        for (let m = 0; m < 12; m++) {
+          let baseNet = 0;
+          if (selectedBranchId) {
+            if (allowedIds.length === 0 || allowedIds.includes(selectedBranchId)) {
+              baseNet = Math.max(0, cashBasisPnl.netProfitByMonth[m]);
+            }
+          } else {
+            for (const bRow of branchMatrixRows) {
+              if (!bRow.isCompanyRow && (allowedIds.length === 0 || allowedIds.includes(bRow.branchId))) {
+                baseNet += Math.max(0, bRow.netMonths[m]);
+              }
             }
           }
+          // Investor Profit jadvali bilan 100% bir xil formula: avval UK 15% ayiriladi, qolganidan investor ulushi olinadi
+          const mgmtFee = baseNet > 0 ? Math.round(baseNet * 0.15) : 0;
+          const distributableProfit = Math.max(0, baseNet - mgmtFee);
+          monthsShare[m] = Math.round(distributableProfit * (sharePct / 100));
         }
-        monthsShare[m] = Math.round(baseNet * (sharePct / 100));
       }
       return {
         id: inv.id,
@@ -1494,6 +1477,9 @@ router.get('/report', authenticate, authorize('owner'), async (req, res) => {
             additionalServicesTotal,
             totalIncomeByMonth,
             grandTotalIncome,
+            managementFeePercent,
+            managementFeeByMonth,
+            grandTotalManagementFee,
             expenseRows,
             totalExpenseByMonth,
             cashExpenseByMonth,
@@ -1653,6 +1639,9 @@ router.get('/drilldown', authenticate, authorize('owner'), async (req, res) => {
     }
 
     if (type === 'income') {
+      if (isCompanyOnly) {
+        return res.json({ success: true, data: [] });
+      }
       const payments = await prisma.payment.findMany({
         where: {
           booking: {
@@ -1710,6 +1699,7 @@ router.get('/drilldown', authenticate, authorize('owner'), async (req, res) => {
       const cls = classifyExpense(e.category?.name, e.paymentSource, e.isCompanyExpense);
       if (!rowKey || rowKey === 'all_expenses') return !cls.isInkassatsiya;
       if (rowKey === 'inkassatsiya') return cls.isInkassatsiya;
+      if (rowKey === 'opex') return cls.pnlGroup.startsWith('opex_');
       return cls.rowKey === rowKey || cls.pnlGroup === rowKey;
     });
 

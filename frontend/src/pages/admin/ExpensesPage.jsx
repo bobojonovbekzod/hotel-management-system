@@ -441,6 +441,7 @@ export default function ExpensesPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitting) return;
 
     if (user?.role === 'admin' && !activeShift) {
       toast.error('Avval smena boshlang!');
@@ -1017,8 +1018,13 @@ export default function ExpensesPage() {
                           {/* Smena Sanasi va Turi */}
                           <td className="table-td font-medium text-slate-900 whitespace-nowrap">
                             <div className="space-y-1">
-                              <div className={`font-bold ${isInkassatsiya ? 'text-emerald-950 dark:text-emerald-200' : 'text-slate-900'}`}>
-                                {expense.formattedShiftDate || (expense.effectiveDate ? format(new Date(expense.effectiveDate), 'dd.MM.yyyy') : '—')}
+                              <div className={`font-bold flex items-center gap-1.5 ${isInkassatsiya ? 'text-emerald-950 dark:text-emerald-200' : 'text-slate-900'}`}>
+                                <span>{expense.formattedShiftDate || (expense.effectiveDate ? format(new Date(expense.effectiveDate), 'dd.MM.yyyy') : '—')}</span>
+                                {expense.createdAt && (
+                                  <span className="text-[11px] font-medium text-slate-400">
+                                    {new Date(expense.createdAt).toLocaleTimeString('ru-RU', { timeZone: 'Asia/Tashkent', hour: '2-digit', minute: '2-digit' })}
+                                  </span>
+                                )}
                               </div>
                               {expense.shiftType === 'night' ? (
                                 <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 font-bold text-[11px] border border-indigo-200 flex items-center gap-1 w-fit">
@@ -1964,8 +1970,19 @@ export default function ExpensesPage() {
                 >
                   Bekor qilish
                 </button>
-                <button type="submit" className="btn-primary" disabled={submitting}>
-                  {submitting ? <Loader2 className="w-5 h-5 animate-spin mx-auto" /> : 'Saqlash'}
+                <button
+                  type="submit"
+                  className="btn-primary min-w-[130px] justify-center disabled:opacity-60 disabled:cursor-not-allowed disabled:pointer-events-none"
+                  disabled={submitting}
+                >
+                  {submitting ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                      <span>Saqlanmoqda...</span>
+                    </>
+                  ) : (
+                    'Saqlash'
+                  )}
                 </button>
               </div>
             </form>

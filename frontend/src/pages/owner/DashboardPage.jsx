@@ -108,34 +108,56 @@ export default function OwnerDashboard() {
     return 0;
   });
 
-  // E-mehmon uslubidagi gradient kartochkalar (Asosiy 5 ta biznes ko'rsatkichi)
+  // E-mehmon uslubidagi gradient kartochkalar (Asosiy biznes ko'rsatkichlari)
   // Faqat owner, investor va superadminlar uchun sof foyda ko'rsatiladi (direktorlarga ko'rsatilmaydi)
   const isOwnerOrInvestor = ['owner', 'investor', 'superadmin'].includes(user?.role);
+  const isOwner = ['owner', 'superadmin'].includes(user?.role);
+  const comp = isOwner ? data?.comparison : null;
+  const isCustomRange = Boolean(startDate && endDate);
+  const formatShortDate = (iso) => {
+    const parts = iso.split('-');
+    return parts.length === 3 ? `${parts[2]}.${parts[1]}` : iso;
+  };
+  const rangeTag = isCustomRange
+    ? (startDate === endDate ? formatShortDate(startDate) : `${formatShortDate(startDate)}–${formatShortDate(endDate)}`)
+    : '';
 
   const kpis = [
     {
-      label: 'Oylik tushum',
+      label: isCustomRange ? `Tushum (${rangeTag})` : 'Oylik tushum',
       value: (ov?.totalIncome || 0).toLocaleString(),
       unit: "so'm",
       icon: DollarSign,
       gradient: 'linear-gradient(135deg, #7B5EA7 0%, #9B59B6 100%)',
       shadow: 'rgba(123, 94, 167, 0.4)',
+      changePct: comp?.incomeChangePct,
+      prevValue: comp?.prevIncome,
+      compLabel: comp?.label,
+      invertTrend: false,
     },
     {
-      label: 'Xarajat oylik',
+      label: isCustomRange ? `Xarajat (${rangeTag})` : 'Xarajat oylik',
       value: (ov?.totalExpenses || 0).toLocaleString(),
       unit: "so'm",
       icon: LogOut,
       gradient: 'linear-gradient(135deg, #eb3349 0%, #f45c43 100%)',
       shadow: 'rgba(235, 51, 73, 0.4)',
+      changePct: comp?.expensesChangePct,
+      prevValue: comp?.prevExpenses,
+      compLabel: comp?.label,
+      invertTrend: true,
     },
     ...(isOwnerOrInvestor ? [{
-      label: 'Oylik Sof Foyda',
+      label: isCustomRange ? `Sof Foyda (${rangeTag})` : 'Oylik Sof Foyda',
       value: (ov?.netProfit || 0).toLocaleString(),
       unit: "so'm",
       icon: TrendingUp,
       gradient: 'linear-gradient(135deg, #059669 0%, #10b981 100%)',
       shadow: 'rgba(16, 185, 129, 0.4)',
+      changePct: comp?.netProfitChangePct,
+      prevValue: comp?.prevNetProfit,
+      compLabel: comp?.label,
+      invertTrend: false,
     }] : []),
     {
       label: 'Kassa (Naqd)',
@@ -152,6 +174,14 @@ export default function OwnerDashboard() {
       icon: Building2,
       gradient: 'linear-gradient(135deg, #00b4db 0%, #0083b0 100%)',
       shadow: 'rgba(0, 180, 219, 0.4)',
+    },
+    {
+      label: 'Karta (P2P)',
+      value: (ov?.transferBalance || 0).toLocaleString(),
+      unit: "so'm",
+      icon: CreditCard,
+      gradient: 'linear-gradient(135deg, #4f46e5 0%, #6366f1 100%)',
+      shadow: 'rgba(79, 70, 229, 0.4)',
     }
   ];
 
@@ -226,13 +256,19 @@ export default function OwnerDashboard() {
       </div>
 
       {/* KPI Cards — E-mehmon uslubi */}
-      <div className={`grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 ${isOwnerOrInvestor ? 'lg:grid-cols-5' : 'lg:grid-cols-4'} gap-3 sm:gap-4`}>
+      <div className={`grid grid-cols-1 sm:grid-cols-2 ${isOwnerOrInvestor ? 'lg:grid-cols-3' : 'md:grid-cols-3 lg:grid-cols-5'} gap-3 sm:gap-4`}>
         {kpis.map((card, idx) => {
-          const Icon = card.icon;
+          const hasComparison = card.compLabel && card.prevValue !== undefined;
+          const pct = card.changePct;
+          const isPositiveNum = pct !== null && pct !== undefined && pct > 0;
+          const isNegativeNum = pct !== null && pct !== undefined && pct < 0;
+          const isGood = card.invertTrend ? isNegativeNum : isPositiveNum;
+          const isBad = card.invertTrend ? isPositiveNum : isNegativeNum;
+
           return (
             <div
               key={idx}
-              className="rounded-2xl overflow-hidden relative transition-all duration-300 hover:-translate-y-1 cursor-pointer p-3.5 flex flex-col items-center justify-center text-center"
+              className="rounded-2xl overflow-hidden relative transition-all duration-300 hover:-translate-y-1 cursor-pointer p-3.5 sm:p-4 flex flex-col items-center justify-center text-center"
               style={{
                 background: card.gradient,
                 boxShadow: `0 8px 24px ${card.shadow}`,
@@ -243,11 +279,27 @@ export default function OwnerDashboard() {
                   {card.label}
                 </p>
                 <div className="flex items-baseline justify-center gap-1 w-full">
-                  <p className="text-base sm:text-lg font-bold text-white tracking-tight leading-tight truncate">
+                  <p className="text-base sm:text-xl font-bold text-white tracking-tight leading-tight truncate">
                     {card.value}
                   </p>
                   <p className="text-white/80 text-[11px] font-medium flex-shrink-0">{card.unit}</p>
                 </div>
+                {hasComparison && (
+                  <div className="mt-2 flex flex-wrap items-center justify-center gap-1.5">
+                    {pct !== null && pct !== undefined && (
+                      <span
+                        className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[11px] font-bold bg-white/95 shadow-sm ${
+                          isGood ? 'text-emerald-700' : isBad ? 'text-rose-600' : 'text-slate-600'
+                        }`}
+                      >
+                        {isPositiveNum ? '▲' : isNegativeNum ? '▼' : '•'} {isPositiveNum ? '+' : ''}{pct}%
+                      </span>
+                    )}
+                    <span className="text-[11px] text-white/85 font-medium">
+                      {card.compLabel}: {(card.prevValue || 0).toLocaleString()}
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
           );
@@ -460,7 +512,7 @@ export default function OwnerDashboard() {
               Mehmonxonaning bandligi
             </h3>
             <p className="text-[13px] font-semibold mt-1 flex items-center justify-center gap-2 flex-wrap text-slate-600">
-              <span className="text-emerald-600">{monthlyOccupancyRate}% oylik bandlik</span>
+              <span className="text-emerald-600">{monthlyOccupancyRate}% {isCustomRange ? `bandlik (${rangeTag})` : 'oylik bandlik'}</span>
               <span className="text-slate-300 font-normal">•</span>
               <span className="text-blue-600">O'rtacha narx: {averagePrice.toLocaleString()} so'm</span>
               <span className="text-slate-300 font-normal">•</span>
@@ -640,7 +692,7 @@ export default function OwnerDashboard() {
         <div className="card mt-6">
           <div className="flex items-center justify-between mb-6">
             <h3 className="text-lg font-bold text-slate-900 tracking-tight flex items-center gap-2">
-              <Building2 size={20} className="text-primary-500" /> Filiallar bo'yicha oylik hisobot
+              <Building2 size={20} className="text-primary-500" /> Filiallar bo'yicha {isCustomRange ? `${rangeTag} hisoboti` : 'oylik hisobot'}
             </h3>
           </div>
 

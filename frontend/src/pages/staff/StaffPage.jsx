@@ -35,6 +35,7 @@ export default function StaffPage() {
   const [submitting, setSubmitting] = useState(false);
   const [filterBranch, setFilterBranch] = useState('');
   const [filterRole, setFilterRole] = useState('');
+  const [statusTab, setStatusTab] = useState('active');
   const [showPassword, setShowPassword] = useState(false);
 
   const [showFaceModal, setShowFaceModal] = useState(false);
@@ -264,8 +265,12 @@ export default function StaffPage() {
     }
   };
 
+  const activeStaff = staff.filter((u) => u.isActive !== false);
+  const inactiveStaff = staff.filter((u) => u.isActive === false);
+  const visibleStaff = statusTab === 'inactive' ? inactiveStaff : activeStaff;
+
   const grouped = {};
-  staff.forEach((u) => {
+  visibleStaff.forEach((u) => {
     const bn = u.branch?.name || 'Bosh ofis';
     if (!grouped[bn]) grouped[bn] = [];
     grouped[bn].push(u);
@@ -279,7 +284,10 @@ export default function StaffPage() {
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
             <Users className="text-primary-400" /> Xodimlar
           </h1>
-          <p className="text-slate-600 text-sm mt-1 font-medium">{staff.length} ta xodim mavjud</p>
+          <p className="text-slate-600 text-sm mt-1 font-medium">
+            {activeStaff.length} ta faol xodim
+            {inactiveStaff.length > 0 ? ` • ${inactiveStaff.length} ta nofaol` : ''}
+          </p>
         </div>
         <div className="flex gap-3">
 
@@ -291,31 +299,74 @@ export default function StaffPage() {
         </div>
       </div>
 
-      {/* Filters */}
-      <div className="flex gap-3 flex-wrap">
-        {['owner', 'supervisor', 'hr'].includes(user?.role) && (
-          <select
-            className="input-field w-auto min-w-[200px]"
-            value={filterBranch}
-            onChange={(e) => setFilterBranch(e.target.value)}
+      {/* Filters & Status Tabs */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="inline-flex bg-slate-100 p-1 rounded-xl border border-slate-200 self-start">
+          <button
+            type="button"
+            onClick={() => setStatusTab('active')}
+            className={`px-4 py-1.5 rounded-lg text-sm font-semibold flex items-center gap-2 transition-all cursor-pointer ${
+              statusTab === 'active'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
           >
-            <option value="">Barcha filiallar</option>
-            {branches.map((b) => (
-              <option key={b.id} value={b.id}>{b.name}</option>
-            ))}
+            <span className="w-2 h-2 rounded-full bg-emerald-500" />
+            Faol xodimlar
+            <span className={`text-xs px-2 py-0.5 rounded-full font-bold ${
+              statusTab === 'active'
+                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                : 'bg-slate-200/70 text-slate-600'
+            }`}>
+              {activeStaff.length}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setStatusTab('inactive')}
+            className={`px-4 py-1.5 rounded-lg text-sm font-semibold flex items-center gap-2 transition-all cursor-pointer ${
+              statusTab === 'inactive'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <span className="w-2 h-2 rounded-full bg-slate-400" />
+            Nofaol xodimlar
+            <span className={`text-xs px-2 py-0.5 rounded-full font-bold ${
+              statusTab === 'inactive'
+                ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                : 'bg-slate-200/70 text-slate-600'
+            }`}>
+              {inactiveStaff.length}
+            </span>
+          </button>
+        </div>
+
+        <div className="flex gap-3 flex-wrap">
+          {['owner', 'supervisor', 'hr'].includes(user?.role) && (
+            <select
+              className="input-field w-auto min-w-[200px]"
+              value={filterBranch}
+              onChange={(e) => setFilterBranch(e.target.value)}
+            >
+              <option value="">Barcha filiallar</option>
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>{b.name}</option>
+              ))}
+            </select>
+          )}
+          <select
+            className="input-field w-auto min-w-[150px]"
+            value={filterRole}
+            onChange={(e) => setFilterRole(e.target.value)}
+          >
+            <option value="">Barcha rollar</option>
+            <option value="director">Direktor</option>
+            <option value="supervisor">Nazoratchi</option>
+            <option value="admin">Admin</option>
+            <option value="cleaner">Tozalik xodimi</option>
           </select>
-        )}
-        <select
-          className="input-field w-auto min-w-[150px]"
-          value={filterRole}
-          onChange={(e) => setFilterRole(e.target.value)}
-        >
-          <option value="">Barcha rollar</option>
-          <option value="director">Direktor</option>
-          <option value="supervisor">Nazoratchi</option>
-          <option value="admin">Admin</option>
-          <option value="cleaner">Tozalik xodimi</option>
-        </select>
+        </div>
       </div>
 
       {/* Staff Table */}
@@ -323,13 +374,17 @@ export default function StaffPage() {
         <div className="flex items-center justify-center h-48">
           <div className="w-10 h-10 border-4 border-primary-500/30 border-t-primary-500 rounded-full animate-spin" />
         </div>
-      ) : staff.length === 0 ? (
+      ) : visibleStaff.length === 0 ? (
         <div className="card py-16 text-center border-slate-200">
           <Users size={48} className="mx-auto mb-4 text-slate-700" />
-          <p className="text-slate-600 font-medium">Xodim topilmadi</p>
-          <button onClick={openAdd} className="btn-primary mt-6 mx-auto">
-            <UserPlus size={18} /> Birinchi xodimni qo'shish
-          </button>
+          <p className="text-slate-600 font-medium">
+            {statusTab === 'inactive' ? 'Nofaol xodimlar yo\'q' : 'Faol xodim topilmadi'}
+          </p>
+          {statusTab === 'active' && ['owner', 'hr'].includes(user?.role) && (
+            <button onClick={openAdd} className="btn-primary mt-6 mx-auto">
+              <UserPlus size={18} /> Birinchi xodimni qo'shish
+            </button>
+          )}
         </div>
       ) : ['owner', 'supervisor', 'hr'].includes(user?.role) ? (
         // Owner/Supervisor: filial bo'yicha guruhlangan
@@ -361,7 +416,7 @@ export default function StaffPage() {
       ) : (
         <div className="card">
           <StaffTable
-            staff={staff}
+            staff={visibleStaff}
             onEdit={['owner', 'supervisor', 'hr'].includes(user?.role) ? handleEdit : null}
             onToggle={['owner', 'supervisor', 'hr'].includes(user?.role) ? handleToggleActive : null}
             onFaceId={['owner', 'supervisor', 'hr'].includes(user?.role) ? openFaceModal : null}

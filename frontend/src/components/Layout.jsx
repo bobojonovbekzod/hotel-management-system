@@ -44,7 +44,8 @@ import {
   FileText,
   Bot,
   Star,
-  Megaphone
+  Megaphone,
+  MessageSquare
 } from 'lucide-react';
 import NotificationBell from './common/NotificationBell';
 import PendingTasksBanner from './common/PendingTasksBanner';
@@ -57,11 +58,14 @@ const superadminNav = [
 ];
 
 const marketerNav = [
-  { path: '/marketing/dashboard', icon: Megaphone, label: 'Marketing' },
+  { path: '/marketing/dashboard', icon: Megaphone, label: 'Instagram va AI' },
+  { path: '/marketing/sms', icon: MessageSquare, label: 'SMS Xabarnoma' },
 ];
 
 const investorNav = [
   { path: '/investor/dashboard', icon: LayoutDashboard, label: 'Investor Dashboard' },
+  { path: '/investor/cashflow', icon: Wallet, label: 'CashFlow' },
+  { path: '/investor/profit', icon: LineChart, label: 'Profit' },
 ];
 
 const adminNav = [
@@ -171,6 +175,17 @@ const ownerNavGroups = [
   },
   {
     type: 'group',
+    label: 'Investorlar',
+    icon: ShieldCheck,
+    key: 'investorlar',
+    items: [
+      { path: '/investor/dashboard', icon: LayoutDashboard, label: 'Investor Dashboard' },
+      { path: '/investor/cashflow', icon: Wallet, label: 'Investor CashFlow' },
+      { path: '/investor/profit', icon: LineChart, label: 'Investor Profit' },
+    ],
+  },
+  {
+    type: 'group',
     label: 'HR',
     icon: UserCog,
     key: 'hr',
@@ -204,6 +219,7 @@ const ownerNavGroups = [
     key: 'marketing',
     items: [
       { path: '/marketing/dashboard', icon: Megaphone, label: 'Instagram va AI' },
+      { path: '/marketing/sms', icon: MessageSquare, label: 'SMS Xabarnoma' },
     ],
   },
   {

@@ -521,6 +521,124 @@ router.get('/summary', authenticate, authorize('owner', 'director', 'supervisor'
     // Kassa (Naqd) balansi: Naqd tushum - Naqd operatsion xarajatlar - Bankka topshirilgan naqd inkassatsiya
     const cashBalance = cashTotal - cashExpensesSum - inkassatsiyaTotal;
 
+    // Owner uchun o'tgan davr bilan solishtirish (joriy oy bo'lsa aynan shu sana/soatgacha — MTD)
+    let comparison = null;
+    if (['owner', 'superadmin'].includes(req.user.role)) {
+      const nowForComp = new Date();
+      if (startDate <= nowForComp) {
+        const uzMonths = [
+          'Yanvar', 'Fevral', 'Mart', 'Aprel', 'May', 'Iyun',
+          'Iyul', 'Avgust', 'Sentyabr', 'Oktyabr', 'Noyabr', 'Dekabr'
+        ];
+        const businessNowComp = new Date(nowForComp);
+        if (businessNowComp.getHours() < 8) {
+          businessNowComp.setDate(businessNowComp.getDate() - 1);
+        }
+
+        let prevStart, prevEnd, comparisonLabel;
+        if (start && end) {
+          // O'tgan oyning xuddi shu sanalari bilan solishtirish (masalan, 10.11–17.11 vs 10.10–17.10)
+          const [sY, sM, sD] = start.split('-').map(Number);
+          const [eY, eM, eD] = end.split('-').map(Number);
+          const shiftBackOneMonth = (y, m, d) => {
+            const pm = m === 1 ? 12 : m - 1;
+            const py = m === 1 ? y - 1 : y;
+            const lastDay = new Date(py, pm, 0).getDate();
+            return { y: py, m: pm, d: Math.min(d, lastDay) };
+          };
+          const ps = shiftBackOneMonth(sY, sM, sD);
+          const pe = shiftBackOneMonth(eY, eM, eD);
+
+          prevStart = new Date(ps.y, ps.m - 1, ps.d, 8, 0, 0);
+          const fullPrevEnd = new Date(pe.y, pe.m - 1, pe.d + 1, 7, 59, 59, 999);
+
+          if (endDate > nowForComp) {
+            // Agar tanlangan oraliq bugungi hali tugamagan kunni o'z ichiga olsa, o'tgan oydagi oxirgi kunni ham aynan hozirgi soatgacha kesamiz
+            const elapsedMs = Math.max(0, nowForComp.getTime() - startDate.getTime());
+            prevEnd = new Date(Math.min(prevStart.getTime() + elapsedMs, fullPrevEnd.getTime()));
+          } else {
+            prevEnd = fullPrevEnd;
+          }
+
+          const fmt = (o) => `${String(o.d).padStart(2, '0')}.${String(o.m).padStart(2, '0')}`;
+          const sStr = fmt(ps);
+          const eStr = fmt(pe);
+          comparisonLabel = sStr === eStr ? sStr : `${sStr}–${eStr}`;
+        } else {
+          const targetMonth = month ? parseInt(month) : businessNowComp.getMonth() + 1;
+          const targetYear = year ? parseInt(year) : businessNowComp.getFullYear();
+
+          const prevMonth = targetMonth === 1 ? 12 : targetMonth - 1;
+          const prevYear = targetMonth === 1 ? targetYear - 1 : targetYear;
+          prevStart = new Date(prevYear, prevMonth - 1, 1, 8, 0, 0);
+          const fullPrevEnd = new Date(prevYear, prevMonth, 1, 7, 59, 59, 999);
+
+          const isCurrentMonth =
+            targetYear === businessNowComp.getFullYear() &&
+            targetMonth === businessNowComp.getMonth() + 1;
+
+          if (isCurrentMonth) {
+            const elapsedMs = Math.max(0, nowForComp.getTime() - startDate.getTime());
+            prevEnd = new Date(Math.min(prevStart.getTime() + elapsedMs, fullPrevEnd.getTime()));
+            const prevLastDay = new Date(prevYear, prevMonth, 0).getDate();
+            const dayNum = Math.min(businessNowComp.getDate(), prevLastDay);
+            comparisonLabel = `${uzMonths[prevMonth - 1]} (1–${dayNum})`;
+          } else {
+            prevEnd = fullPrevEnd;
+            comparisonLabel = uzMonths[prevMonth - 1];
+          }
+        }
+
+        const [prevPaymentsAgg, prevExpensesAgg] = await Promise.all([
+          prisma.payment.aggregate({
+            where: {
+              booking: {
+                companyId: req.user.companyId,
+                ...(targetBranchId ? { branchId: targetBranchId } : {})
+              },
+              createdAt: { gte: prevStart, lte: prevEnd }
+            },
+            _sum: { amount: true }
+          }),
+          prisma.expense.aggregate({
+            where: {
+              ...branchFilter,
+              expenseDate: { gte: prevStart, lte: prevEnd },
+              category: {
+                isNot: {
+                  name: {
+                    contains: 'inkassatsiya',
+                    mode: 'insensitive'
+                  }
+                }
+              }
+            },
+            _sum: { amount: true }
+          })
+        ]);
+
+        const prevIncome = prevPaymentsAgg._sum.amount || 0;
+        const prevExpenses = prevExpensesAgg._sum.amount || 0;
+        const prevNetProfit = prevIncome - prevExpenses;
+        const netProfit = totalIncome - totalExpenses;
+
+        const calcPct = (curr, prev) => {
+          if (!prev || prev === 0) return null;
+          return Number((((curr - prev) / Math.abs(prev)) * 100).toFixed(1));
+        };
+
+        comparison = {
+          label: comparisonLabel,
+          prevIncome,
+          prevExpenses,
+          prevNetProfit,
+          incomeChangePct: calcPct(totalIncome, prevIncome),
+          expensesChangePct: calcPct(totalExpenses, prevExpenses),
+          netProfitChangePct: calcPct(netProfit, prevNetProfit),
+        };
+      }
+    }
+
     res.json({
       success: true,
       data: {
@@ -538,6 +656,7 @@ router.get('/summary', authenticate, authorize('owner', 'director', 'supervisor'
           todayBookings,
           todayCheckouts,
         },
+        comparison,
 
         monthlyShifts,
         roomOccupancyByType,
