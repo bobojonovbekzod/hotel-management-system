@@ -64,11 +64,12 @@ router.get('/summary', authenticate, authorize('owner', 'director', 'supervisor'
     const qrcodeTotal = paymentMethodStats.find(p => p.method === 'qrcode')?._sum.amount || 0;
     const transferTotal = paymentMethodStats.find(p => p.method === 'transfer')?._sum.amount || 0;
     const perechisleniyaTotal = paymentMethodStats.find(p => p.method === 'perechisleniya')?._sum.amount || 0;
+    const valyutaHisobTotal = paymentMethodStats.find(p => p.method === 'valyuta_hisob')?._sum.amount || 0;
     const otherPayments = paymentMethodStats
-      .filter(p => !['cash', 'terminal', 'qrcode', 'transfer', 'perechisleniya'].includes(p.method))
+      .filter(p => !['cash', 'terminal', 'qrcode', 'transfer', 'perechisleniya', 'valyuta_hisob'].includes(p.method))
       .reduce((sum, p) => sum + (p._sum.amount || 0), 0);
 
-    const totalIncome = cashTotal + terminalTotal + qrcodeTotal + transferTotal + perechisleniyaTotal + otherPayments;
+    const totalIncome = cashTotal + terminalTotal + qrcodeTotal + transferTotal + perechisleniyaTotal + valyutaHisobTotal + otherPayments;
 
     const paymentStats = [
       { name: 'Naqd', value: cashTotal },
@@ -76,6 +77,7 @@ router.get('/summary', authenticate, authorize('owner', 'director', 'supervisor'
       { name: 'QrCode', value: qrcodeTotal },
       { name: 'Karta/Karta', value: transferTotal },
       { name: 'Perechisleniya', value: perechisleniyaTotal },
+      { name: 'Valyuta hisob raqam', value: valyutaHisobTotal },
     ];
 
     // Oylik xarajatlar (Ichki transfer / inkassatsiya xarajat hisoblanmaydi)
@@ -249,7 +251,7 @@ router.get('/summary', authenticate, authorize('owner', 'director', 'supervisor'
           admin: { select: { name: true } },
           branch: { select: { name: true } },
           payments: {
-            where: { method: { in: ['terminal', 'qrcode', 'transfer', 'perechisleniya'] } },
+            where: { method: { in: ['terminal', 'qrcode', 'transfer', 'perechisleniya', 'valyuta_hisob'] } },
             select: { amount: true, method: true }
           },
           expenses: {
@@ -264,8 +266,9 @@ router.get('/summary', authenticate, authorize('owner', 'director', 'supervisor'
         const qrcode = shift.payments.filter(p => p.method === 'qrcode').reduce((sum, p) => sum + p.amount, 0);
         const transfer = shift.payments.filter(p => p.method === 'transfer').reduce((sum, p) => sum + p.amount, 0);
         const perechisleniya = shift.payments.filter(p => p.method === 'perechisleniya').reduce((sum, p) => sum + p.amount, 0);
+        const valyuta_hisob = shift.payments.filter(p => p.method === 'valyuta_hisob').reduce((sum, p) => sum + p.amount, 0);
         const chiqim = shift.expenses.reduce((sum, e) => sum + e.amount, 0);
-        const qoldiq = shift.totalIncome - terminal - qrcode - transfer - perechisleniya - chiqim;
+        const qoldiq = shift.totalIncome - terminal - qrcode - transfer - perechisleniya - valyuta_hisob - chiqim;
 
         return {
           id: shift.id,
@@ -279,6 +282,7 @@ router.get('/summary', authenticate, authorize('owner', 'director', 'supervisor'
           qrcode,
           transfer,
           perechisleniya,
+          valyuta_hisob,
           chiqim,
           qoldiq
         };
@@ -306,6 +310,7 @@ router.get('/summary', authenticate, authorize('owner', 'director', 'supervisor'
           const qrcode = payments.filter(p => p.method === 'qrcode').reduce((sum, p) => sum + p.amount, 0);
           const transfer = payments.filter(p => p.method === 'transfer').reduce((sum, p) => sum + p.amount, 0);
           const perechisleniya = payments.filter(p => p.method === 'perechisleniya').reduce((sum, p) => sum + p.amount, 0);
+          const valyuta_hisob = payments.filter(p => p.method === 'valyuta_hisob').reduce((sum, p) => sum + p.amount, 0);
           const cash = payments.filter(p => p.method === 'cash').reduce((sum, p) => sum + p.amount, 0);
           const additionalServices = payments.filter(p => p.type !== 'room' && p.type !== 'advance').reduce((sum, p) => sum + p.amount, 0);
 
@@ -354,6 +359,7 @@ router.get('/summary', authenticate, authorize('owner', 'director', 'supervisor'
             qrcode,
             transfer,
             perechisleniya,
+            valyuta_hisob,
             cash,
             additionalServices,
             totalExpenses,

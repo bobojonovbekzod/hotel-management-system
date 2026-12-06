@@ -70,6 +70,7 @@ export default function EditPaymentModal({ isOpen, onClose, transaction, onUpdat
               <option value="qrcode">QR Kod</option>
               <option value="transfer">Kartadan kartaga</option>
               <option value="perechisleniya">Perechisleniya</option>
+              <option value="valyuta_hisob">Valyuta hisob raqam</option>
             </select>
             <p className="text-xs text-slate-500">Bu summani qaysi kassa turiga (Naqd, Terminal) tushishini o'zgartiradi.</p>
           </div>

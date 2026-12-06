@@ -251,6 +251,7 @@ export default function TransactionsPage() {
                               ${t.method === 'qrcode' ? 'bg-purple-100 text-purple-700' : ''}
                               ${t.method === 'transfer' ? 'bg-orange-100 text-orange-700' : ''}
                               ${t.method === 'perechisleniya' ? 'bg-indigo-100 text-indigo-700' : ''}
+                              ${t.method === 'valyuta_hisob' ? 'bg-cyan-100 text-cyan-700' : ''}
                               ${t.method === '-' && t.type !== 'expense' ? 'bg-slate-100 text-slate-600' : ''}
                             `}>
                               {t.type === 'expense' ? 'Naqd' :
@@ -259,6 +260,7 @@ export default function TransactionsPage() {
                                 t.method === 'qrcode' ? 'QR Kod' :
                                 t.method === 'transfer' ? "Kartadan kartaga" :
                                 t.method === 'perechisleniya' ? 'Perechisleniya' :
+                                t.method === 'valyuta_hisob' ? 'Valyuta hisob raqam' :
                                 t.method}
                             </span>
                           </td>

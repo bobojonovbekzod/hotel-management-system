@@ -249,6 +249,7 @@ model Booking {
   shiftType        ShiftType?
   notes            String?
   checkInTbd       Boolean        @default(false) // oldindan bron: kelish sanasi hali aniq emas
+  isSalesChannel   Boolean        @default(false) // savdo kanali orqali kelgan mehmon
   createdAt        DateTime       @default(now())
   updatedAt        DateTime       @updatedAt
 
@@ -284,6 +285,7 @@ enum PaymentMethod {
   mixed
   transfer
   perechisleniya
+  valyuta_hisob
 }
 
 model Payment {

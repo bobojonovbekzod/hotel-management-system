@@ -491,7 +491,7 @@ export default function OwnerDashboard() {
                 <div>
                   <span className="font-bold text-slate-900 block">= Kassadagi ostatka pul (Naqd qoldiq)</span>
                   <span className="text-[10.5px] text-slate-500">
-                    Jami tushum − (Terminal + QR + Karta + Perechisleniya) − Xarajat − Inkassatsiya
+                    Jami tushum − (Terminal + QR + Karta + Perechisleniya + Valyuta hisob) − Xarajat − Inkassatsiya
                   </span>
                 </div>
                 <span className="font-extrabold text-emerald-700 text-sm shrink-0">
@@ -614,6 +614,7 @@ export default function OwnerDashboard() {
                   <th className="table-th text-right">QR Code</th>
                   <th className="table-th text-right">Karta/Karta</th>
                   <th className="table-th text-right">Perechisleniya</th>
+                  <th className="table-th text-right">Valyuta hisob</th>
                   <th className="table-th text-right">Chiqim</th>
                   <th className="table-th text-right font-bold text-emerald-600">Qoldiq kassa</th>
                 </tr>
@@ -637,11 +638,12 @@ export default function OwnerDashboard() {
                     <td className="table-td font-medium text-slate-800">{sr.adminName}</td>
                     {user?.role !== 'director' && <td className="table-td text-slate-600">{sr.branchName}</td>}
                     <td className="table-td text-right font-bold text-slate-900">{sr.totalIncome.toLocaleString()}</td>
-                    <td className="table-td text-right text-slate-700">{(sr.totalIncome - sr.terminal - sr.qrcode - (sr.transfer || 0) - (sr.perechisleniya || 0)).toLocaleString()}</td>
+                    <td className="table-td text-right text-slate-700">{(sr.totalIncome - sr.terminal - sr.qrcode - (sr.transfer || 0) - (sr.perechisleniya || 0) - (sr.valyuta_hisob || 0)).toLocaleString()}</td>
                     <td className="table-td text-right text-slate-700">{sr.terminal.toLocaleString()}</td>
                     <td className="table-td text-right text-slate-700">{sr.qrcode.toLocaleString()}</td>
                     <td className="table-td text-right text-slate-700">{(sr.transfer || 0).toLocaleString()}</td>
                     <td className="table-td text-right text-slate-700">{(sr.perechisleniya || 0).toLocaleString()}</td>
+                    <td className="table-td text-right text-slate-700">{(sr.valyuta_hisob || 0).toLocaleString()}</td>
                     <td className="table-td text-right text-red-500">{sr.chiqim.toLocaleString()}</td>
                     <td className="table-td text-right font-bold text-emerald-600 bg-emerald-50">{sr.qoldiq.toLocaleString()}</td>
                   </tr>
@@ -719,6 +721,9 @@ export default function OwnerDashboard() {
                   <th className="table-th text-right cursor-pointer group select-none" onClick={() => handleSort('perechisleniya')}>
                     <div className="flex items-center justify-end gap-1">Perechisleniya {renderSortIcon('perechisleniya')}</div>
                   </th>
+                  <th className="table-th text-right cursor-pointer group select-none" onClick={() => handleSort('valyuta_hisob')}>
+                    <div className="flex items-center justify-end gap-1">Valyuta hisob {renderSortIcon('valyuta_hisob')}</div>
+                  </th>
                   <th className="table-th text-right text-red-500 cursor-pointer group select-none" onClick={() => handleSort('totalExpenses')}>
                     <div className="flex items-center justify-end gap-1">Xarajatlar {renderSortIcon('totalExpenses')}</div>
                   </th>
@@ -758,6 +763,9 @@ export default function OwnerDashboard() {
                     </td>
                     <td className="table-td text-right text-slate-600">
                       {(bs.perechisleniya || 0).toLocaleString()}
+                    </td>
+                    <td className="table-td text-right text-slate-600">
+                      {(bs.valyuta_hisob || 0).toLocaleString()}
                     </td>
                     <td className="table-td text-right font-medium text-red-500">
                       {(bs.totalExpenses || 0).toLocaleString()}

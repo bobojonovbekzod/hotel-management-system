@@ -324,6 +324,7 @@ export default function InvestorDashboardPage({ view = 'dashboard' }) {
     { name: 'Terminal', value: metrics.revenueByMethod?.card || 0, color: '#10b981' },
     { name: 'Kartadan kartaga', value: metrics.revenueByMethod?.transfer || 0, color: '#8b5cf6' },
     { name: 'Perechisleniya', value: metrics.revenueByMethod?.perechisleniya || 0, color: '#6366f1' },
+    { name: 'Valyuta hisob raqam', value: metrics.revenueByMethod?.valyuta_hisob || 0, color: '#0891b2' },
   ].filter(item => item.value > 0);
 
   // Tushum vs Chiqim taqsimoti

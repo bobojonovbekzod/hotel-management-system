@@ -266,7 +266,7 @@ router.patch('/:id', authenticate, authorize('operator', 'owner', 'director', 's
     const leadId = parseInt(req.params.id.replace('Lead #', ''));
     const ownLead = await prisma.lead.findFirst({ where: { id: leadId, companyId: req.user.companyId || 1 }, select: { id: true } });
     if (!ownLead) return res.status(404).json({ success: false, message: 'Lid topilmadi' });
-    const { stage, notes, revenue, name, phone, region, taskStatus, taskText, branchId } = req.body;
+    const { stage, notes, revenue, name, phone, region, taskStatus, taskText, branchId, createdAt } = req.body;
 
     const dataToUpdate = {};
     if (stage !== undefined) dataToUpdate.stage = stage;
@@ -278,6 +278,13 @@ router.patch('/:id', authenticate, authorize('operator', 'owner', 'director', 's
     if (taskStatus !== undefined) dataToUpdate.taskStatus = taskStatus;
     if (taskText !== undefined) dataToUpdate.taskText = taskText;
     if (branchId !== undefined) dataToUpdate.branchId = branchId ? parseInt(branchId) : null;
+    if (createdAt !== undefined) {
+      const parsedDate = new Date(createdAt);
+      if (isNaN(parsedDate.getTime())) {
+        return res.status(400).json({ success: false, message: "Noto'g'ri sana formati" });
+      }
+      dataToUpdate.createdAt = parsedDate;
+    }
 
     const updated = await prisma.lead.update({
       where: { id: leadId },
@@ -287,7 +294,13 @@ router.patch('/:id', authenticate, authorize('operator', 'owner', 'director', 's
 
     const io = req.app.get('io');
     if (io) {
-      io.emit('lead_updated', { id: `Lead #${updated.id}`, dbId: updated.id, ...dataToUpdate, branch: updated.branch });
+      io.emit('lead_updated', {
+        id: `Lead #${updated.id}`,
+        dbId: updated.id,
+        ...dataToUpdate,
+        ...(dataToUpdate.createdAt ? { createdAt: updated.createdAt.toISOString(), rawCreatedAt: updated.createdAt } : {}),
+        branch: updated.branch
+      });
     }
 
     res.json({ success: true, data: updated });
@@ -316,45 +329,88 @@ router.delete('/:id', authenticate, authorize('operator', 'owner', 'director', '
 router.get('/stats', authenticate, async (req, res) => {
   try {
     const companyId = req.user.companyId || 1;
-    const { period, month, year } = req.query; // 'today', 'week', 'month', 'year'
+    const { period = 'month', month, year, startDate: startParam, endDate: endParam } = req.query;
 
-    const now = new Date();
-    let startDate = new Date(now.getFullYear(), now.getMonth(), 1); // default month start
-    let endDate = new Date();
+    const TZ_OFFSET_MS = 5 * 3600 * 1000; // Asia/Tashkent (UTC+5)
+    const nowUtc = new Date();
+    const nowUz = new Date(nowUtc.getTime() + TZ_OFFSET_MS);
+    const nowY = nowUz.getUTCFullYear();
+    const nowM = nowUz.getUTCMonth(); // 0..11
+    const nowD = nowUz.getUTCDate();
 
-    if (month !== undefined && year !== undefined) {
-      // Specific month selected
-      startDate = new Date(parseInt(year), parseInt(month), 1, 0, 0, 0);
-      endDate = new Date(parseInt(year), parseInt(month) + 1, 1, 0, 0, 0);
+    const uzMidnightUtc = (y, m, d) => new Date(Date.UTC(y, m, d, 0, 0, 0) - TZ_OFFSET_MS);
+    const parseYmd = (str) => {
+      if (!str || typeof str !== 'string') return null;
+      const m = str.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (!m) return null;
+      return { y: parseInt(m[1], 10), m: parseInt(m[2], 10) - 1, d: parseInt(m[3], 10) };
+    };
+
+    const targetYear = (year !== undefined && year !== '' && !Number.isNaN(parseInt(year, 10)))
+      ? parseInt(year, 10)
+      : nowY;
+    const targetMonth = (month !== undefined && month !== '' && !Number.isNaN(parseInt(month, 10)))
+      ? parseInt(month, 10)
+      : nowM;
+
+    let startDate = null;
+    let endDate = null; // exclusive upper bound
+
+    if (period === 'all') {
+      startDate = null;
+      endDate = null;
+    } else if (period === 'custom') {
+      const s = parseYmd(startParam);
+      const e = parseYmd(endParam);
+      if (s && e) {
+        startDate = uzMidnightUtc(s.y, s.m, s.d);
+        endDate = uzMidnightUtc(e.y, e.m, e.d + 1);
+      } else if (s) {
+        startDate = uzMidnightUtc(s.y, s.m, s.d);
+        endDate = uzMidnightUtc(s.y, s.m, s.d + 1);
+      } else if (e) {
+        startDate = uzMidnightUtc(e.y, e.m, e.d);
+        endDate = uzMidnightUtc(e.y, e.m, e.d + 1);
+      } else {
+        startDate = uzMidnightUtc(nowY, nowM, 1);
+        endDate = uzMidnightUtc(nowY, nowM, nowD + 1);
+      }
     } else if (period === 'today') {
-      startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0);
+      startDate = uzMidnightUtc(nowY, nowM, nowD);
+      endDate = uzMidnightUtc(nowY, nowM, nowD + 1);
     } else if (period === 'week') {
-      const day = now.getDay() || 7;
-      startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - day + 1, 0, 0, 0);
+      const dow = nowUz.getUTCDay() || 7; // 1=Mon..7=Sun
+      startDate = uzMidnightUtc(nowY, nowM, nowD - dow + 1);
+      endDate = uzMidnightUtc(nowY, nowM, nowD + 1);
+    } else {
+      // 'month' or specific month+year
+      startDate = uzMidnightUtc(targetYear, targetMonth, 1);
+      endDate = uzMidnightUtc(targetYear, targetMonth + 1, 1);
     }
+
+    const createdAtFilter = {};
+    if (startDate) createdAtFilter.gte = startDate;
+    if (endDate) createdAtFilter.lt = endDate;
 
     const whereTime = {
       companyId,
-      createdAt: { gte: startDate, ...(month !== undefined && year !== undefined ? { lt: endDate } : {}) }
+      ...(Object.keys(createdAtFilter).length > 0 ? { createdAt: createdAtFilter } : {})
     };
 
-    // Calculate Monthly Leads for Chart
-    const targetYear = year ? parseInt(year) : now.getFullYear();
-    const monthlyLeads = [];
+    // Calculate Monthly Leads for Chart (Tashkent timezone boundaries)
     const monthNames = ['Yan', 'Fev', 'Mar', 'Apr', 'May', 'Iyun', 'Iyul', 'Avg', 'Sen', 'Okt', 'Noy', 'Dek'];
-    
-    // We can run this in parallel for speed
+
     const monthlyPromises = [];
     for (let i = 0; i < 12; i++) {
-      const mStart = new Date(targetYear, i, 1);
-      const mEnd = new Date(targetYear, i + 1, 1);
+      const mStart = uzMidnightUtc(targetYear, i, 1);
+      const mEnd = uzMidnightUtc(targetYear, i + 1, 1);
       monthlyPromises.push(
         prisma.lead.count({
           where: {
             companyId,
             createdAt: { gte: mStart, lt: mEnd }
           }
-        }).then(count => ({ month: monthNames[i], count }))
+        }).then(count => ({ month: monthNames[i], monthIndex: i, count }))
       );
     }
     const monthlyLeadsData = await Promise.all(monthlyPromises);
@@ -401,7 +457,7 @@ router.get('/stats', authenticate, async (req, res) => {
         const billsec = parseInt((parts[1] || '').replace(/"/g, '')) || 0;
         if (start) {
           const callDateObj = new Date(start.replace(' ', 'T') + '+05:00');
-          if (callDateObj >= startDate) {
+          if ((!startDate || callDateObj >= startDate) && (!endDate || callDateObj < endDate)) {
             asteriskTotalCalls++;
             asteriskDuration += billsec;
           }
@@ -429,11 +485,13 @@ router.get('/stats', authenticate, async (req, res) => {
       sources[s] = (sources[s] || 0) + 1;
     });
 
-    const sourceBreakdown = Object.keys(sources).map(name => ({
-      name,
-      count: sources[name],
-      percent: totalLeads > 0 ? Math.round((sources[name] / totalLeads) * 100) : 0
-    }));
+    const sourceBreakdown = Object.keys(sources)
+      .map(name => ({
+        name,
+        count: sources[name],
+        percent: totalLeads > 0 ? Math.round((sources[name] / totalLeads) * 100) : 0
+      }))
+      .sort((a, b) => b.count - a.count);
 
     // 4. Branch Breakdown (Faqat sotuv bo'lgan lidlar kesimida)
     const soldLeads = leads.filter(l => ['sold', 'repeat_sale'].includes(l.stage));
@@ -453,37 +511,61 @@ router.get('/stats', authenticate, async (req, res) => {
       percent: totalSoldLeads > 0 ? Math.round((branchMap[name] / totalSoldLeads) * 100) : 0
     })).sort((a, b) => b.count - a.count);
 
-    // 5. Daily Leads Breakdown by Source (Kunbay Lidlar Taqsimoti va O'rtacha Kunlik Ko'rsatkichlar)
-    const targetMonth = (month !== undefined && month !== '') ? parseInt(month) : now.getMonth();
-    const daysInMonth = new Date(targetYear, targetMonth + 1, 0).getDate();
-    const daysElapsed = (targetYear === now.getFullYear() && targetMonth === now.getMonth())
-      ? Math.min(daysInMonth, now.getDate())
-      : daysInMonth;
+    // 5. Daily Leads Breakdown by Source (Tanlangan davr bo'yicha kunlik taqsimot)
+    const toUzDateKey = (utcDate) => {
+      const uz = new Date(utcDate.getTime() + TZ_OFFSET_MS);
+      const y = uz.getUTCFullYear();
+      const m = String(uz.getUTCMonth() + 1).padStart(2, '0');
+      const d = String(uz.getUTCDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    };
 
+    let rangeStartUtc = startDate;
+    let rangeEndExclusiveUtc = endDate;
+    if (period === 'all') {
+      if (leads.length > 0) {
+        const minTs = leads.reduce((min, l) => Math.min(min, l.createdAt.getTime()), leads[0].createdAt.getTime());
+        const minUz = new Date(minTs + TZ_OFFSET_MS);
+        rangeStartUtc = uzMidnightUtc(minUz.getUTCFullYear(), minUz.getUTCMonth(), minUz.getUTCDate());
+      } else {
+        rangeStartUtc = uzMidnightUtc(nowY, nowM, nowD);
+      }
+      rangeEndExclusiveUtc = uzMidnightUtc(nowY, nowM, nowD + 1);
+    }
+
+    const dailyMap = new Map();
     const dailyBreakdown = [];
-    for (let d = 1; d <= daysInMonth; d++) {
+    const totalRangeDays = Math.max(1, Math.min(366, Math.round((rangeEndExclusiveUtc.getTime() - rangeStartUtc.getTime()) / (24 * 3600 * 1000))));
+    const isSingleMonth = period === 'month' || (!['today', 'week', 'all', 'custom'].includes(period));
+
+    for (let i = 0; i < totalRangeDays; i++) {
+      const curUtc = new Date(rangeStartUtc.getTime() + i * 24 * 3600 * 1000);
+      const curUz = new Date(curUtc.getTime() + TZ_OFFSET_MS);
+      const y = curUz.getUTCFullYear();
+      const mIdx = curUz.getUTCMonth();
+      const d = curUz.getUTCDate();
       const dayStr = String(d).padStart(2, '0');
-      const monthStr = String(targetMonth + 1).padStart(2, '0');
-      dailyBreakdown.push({
-        day: d,
-        label: `${d}-${monthNames[targetMonth]}`,
-        date: `${dayStr}.${monthStr}.${targetYear}`,
+      const monthStr = String(mIdx + 1).padStart(2, '0');
+      const key = `${y}-${monthStr}-${dayStr}`;
+
+      const entry = {
+        day: isSingleMonth ? d : `${d}-${monthNames[mIdx]}`,
+        label: `${d}-${monthNames[mIdx]}`,
+        date: `${dayStr}.${monthStr}.${y}`,
         metaAds: 0,
         ai: 0,
         operator: 0,
         other: 0,
         total: 0
-      });
+      };
+      dailyMap.set(key, entry);
+      dailyBreakdown.push(entry);
     }
 
     leads.forEach(l => {
-      const tzDate = new Date(l.createdAt.getTime() + 5 * 3600 * 1000);
-      const lDay = tzDate.getUTCDate();
-      const lMonth = tzDate.getUTCMonth();
-      const lYear = tzDate.getUTCFullYear();
-
-      if (lYear === targetYear && lMonth === targetMonth && lDay >= 1 && lDay <= daysInMonth) {
-        const entry = dailyBreakdown[lDay - 1];
+      const key = toUzDateKey(l.createdAt);
+      const entry = dailyMap.get(key);
+      if (entry) {
         const s = (l.source || '').toLowerCase();
         if (s.includes('meta') || s.includes('direct') || s.includes('ads')) {
           entry.metaAds++;
@@ -498,16 +580,19 @@ router.get('/stats', authenticate, async (req, res) => {
       }
     });
 
-    const safeDays = Math.max(1, daysElapsed);
-    const totalMonthLeads = leads.length;
+    const todayEndExclusiveUtc = uzMidnightUtc(nowY, nowM, nowD + 1);
+    const effectiveEndUtc = new Date(Math.min(rangeEndExclusiveUtc.getTime(), todayEndExclusiveUtc.getTime()));
+    const elapsedDaysRaw = Math.round((effectiveEndUtc.getTime() - rangeStartUtc.getTime()) / (24 * 3600 * 1000));
+    const safeDays = Math.max(1, elapsedDaysRaw > 0 ? elapsedDaysRaw : totalRangeDays);
+
     const totalMetaAds = dailyBreakdown.reduce((sum, d) => sum + d.metaAds, 0);
     const totalAi = dailyBreakdown.reduce((sum, d) => sum + d.ai, 0);
     const totalOperator = dailyBreakdown.reduce((sum, d) => sum + d.operator, 0);
 
     const dailyAverage = {
       daysElapsed: safeDays,
-      totalDays: daysInMonth,
-      totalAvg: parseFloat((totalMonthLeads / safeDays).toFixed(1)),
+      totalDays: totalRangeDays,
+      totalAvg: parseFloat((totalLeads / safeDays).toFixed(1)),
       metaAdsAvg: parseFloat((totalMetaAds / safeDays).toFixed(1)),
       aiAvg: parseFloat((totalAi / safeDays).toFixed(1)),
       operatorAvg: parseFloat((totalOperator / safeDays).toFixed(1))

@@ -11,6 +11,7 @@ const paymentMethods = [
   { value: 'qrcode', label: 'QR kod', icon: <Smartphone size={16} /> },
   { value: 'transfer', label: 'Kartadan kartaga', icon: <Repeat size={16} /> },
   { value: 'perechisleniya', label: "Hisob raqamiga (Perechisleniya)", icon: <Landmark size={16} /> },
+  { value: 'valyuta_hisob', label: "Valyuta hisob raqam", icon: <Landmark size={16} /> },
 ];
 
 const emptyGuest = { firstName: '', lastName: '', phone: '+998', passportNumber: '', nationality: 'UZ', relation: '' };
@@ -32,6 +33,7 @@ function CheckInModal({ room, shift, onClose, onSuccess }) {
   const [monthlyFee, setMonthlyFee] = useState('');
   const [customTotalPrice, setCustomTotalPrice] = useState('');
   const [payments, setPayments] = useState([{ method: '', amount: '' }]);
+  const [isSalesChannel, setIsSalesChannel] = useState(false);
   const [notes, setNotes] = useState('');
   const [searchResults, setSearchResults] = useState([]);
   const [showDropdown, setShowDropdown] = useState(false);
@@ -167,7 +169,8 @@ function CheckInModal({ room, shift, onClose, onSuccess }) {
         additionalGuests,
         bookingType,
         monthlyFee: bookingType === 'monthly' ? parsedMonthly : null,
-        rentEntireRoom
+        rentEntireRoom,
+        isSalesChannel
       });
       toast.success('Mehmon muvaffaqiyatli ro\'yxatga olindi! 🎉');
       onSuccess();
@@ -403,6 +406,16 @@ function CheckInModal({ room, shift, onClose, onSuccess }) {
           <button type="button" onClick={addGuest} className="text-sm text-primary-400 hover:text-primary-300 flex items-center gap-1 font-medium">
             <Plus size={16} /> Hamroh qo'shish
           </button>
+
+          <label className="flex items-center gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer hover:bg-slate-100/80 transition-colors">
+            <input
+              type="checkbox"
+              checked={isSalesChannel}
+              onChange={(e) => setIsSalesChannel(e.target.checked)}
+              className="w-4 h-4 rounded border-slate-300 text-primary-600 focus:ring-primary-500"
+            />
+            <span className="text-sm font-medium text-slate-800">Savdo kanali orqali kelgan mehmon</span>
+          </label>
 
           <div className="space-y-3 pt-4 border-t border-slate-300">
             <div className="flex justify-between items-center mb-2">

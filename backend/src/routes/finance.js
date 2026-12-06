@@ -450,7 +450,7 @@ router.get('/report', authenticate, authorize('owner'), async (req, res) => {
         if (bId && branchMatrixMap[bId]) {
           const amt = p.amount || 0;
           branchMatrixMap[bId].inflowMonths[monthIndex] += amt;
-          if (['terminal', 'qrcode', 'transfer', 'perechisleniya'].includes(p.method)) {
+          if (['terminal', 'qrcode', 'transfer', 'perechisleniya', 'valyuta_hisob'].includes(p.method)) {
             branchMatrixMap[bId].nonCashInflowMonths[monthIndex] += amt;
           } else {
             branchMatrixMap[bId].cashInflowMonths[monthIndex] += amt;
@@ -551,7 +551,7 @@ router.get('/report', authenticate, authorize('owner'), async (req, res) => {
     // Hamyonlar balansini (periodStart dan oldingi Opening va periodStart..periodEnd ichidagi harakat) hisoblaymiz
     const walletCalc = {
       cash: { opening: 0, in: 0, out: 0, inkassatsiyaOut: 0, closing: 0 },
-      bank: { opening: 0, terminalIn: 0, qrcodeIn: 0, perechisleniyaIn: 0, inkassatsiyaIn: 0, in: 0, out: 0, closing: 0 },
+      bank: { opening: 0, terminalIn: 0, qrcodeIn: 0, perechisleniyaIn: 0, valyutaHisobIn: 0, inkassatsiyaIn: 0, in: 0, out: 0, closing: 0 },
       transfer: { opening: 0, in: 0, out: 0, closing: 0 }
     };
 
@@ -561,6 +561,7 @@ router.get('/report', authenticate, authorize('owner'), async (req, res) => {
       transfer: Array(12).fill(0),
       terminal: Array(12).fill(0),
       perechisleniya: Array(12).fill(0),
+      valyuta_hisob: Array(12).fill(0),
       other: Array(12).fill(0)
     };
     const incomeByTypeMonths = {
@@ -581,7 +582,7 @@ router.get('/report', authenticate, authorize('owner'), async (req, res) => {
       // Hamyonlar uchun: periodStart dan oldingi = Opening Balance
       if (pTime < periodStart) {
         if (method === 'cash') walletCalc.cash.opening += amt;
-        else if (method === 'terminal' || method === 'qrcode' || method === 'perechisleniya') walletCalc.bank.opening += amt;
+        else if (method === 'terminal' || method === 'qrcode' || method === 'perechisleniya' || method === 'valyuta_hisob') walletCalc.bank.opening += amt;
         else if (method === 'transfer') walletCalc.transfer.opening += amt;
         else walletCalc.cash.opening += amt;
       } else if (pTime >= periodStart && pTime <= periodEnd) {
@@ -594,6 +595,9 @@ router.get('/report', authenticate, authorize('owner'), async (req, res) => {
           walletCalc.bank.in += amt;
         } else if (method === 'perechisleniya') {
           walletCalc.bank.perechisleniyaIn += amt;
+          walletCalc.bank.in += amt;
+        } else if (method === 'valyuta_hisob') {
+          walletCalc.bank.valyutaHisobIn += amt;
           walletCalc.bank.in += amt;
         } else if (method === 'transfer') {
           walletCalc.transfer.in += amt;
@@ -612,6 +616,7 @@ router.get('/report', authenticate, authorize('owner'), async (req, res) => {
           else if (method === 'transfer') incomeByMethodMonths.transfer[monthIndex] += amt;
           else if (method === 'terminal') incomeByMethodMonths.terminal[monthIndex] += amt;
           else if (method === 'perechisleniya') incomeByMethodMonths.perechisleniya[monthIndex] += amt;
+          else if (method === 'valyuta_hisob') incomeByMethodMonths.valyuta_hisob[monthIndex] += amt;
           else incomeByMethodMonths.other[monthIndex] += amt;
 
           const pType = p.type || 'room';
@@ -804,6 +809,12 @@ router.get('/report', authenticate, authorize('owner'), async (req, res) => {
         name: 'Перечисление (Hisob raqamiga)',
         months: incomeByMethodMonths.perechisleniya,
         total: incomeByMethodMonths.perechisleniya.reduce((a, b) => a + b, 0)
+      },
+      {
+        key: 'valyuta_hisob',
+        name: 'Valyuta hisob raqam',
+        months: incomeByMethodMonths.valyuta_hisob,
+        total: incomeByMethodMonths.valyuta_hisob.reduce((a, b) => a + b, 0)
       }
     ].map(r => ({
       ...r,
@@ -822,12 +833,12 @@ router.get('/report', authenticate, authorize('owner'), async (req, res) => {
     // Kassadagi ostatka pul (har bir oy uchun):
     // Umumiy tushum - (QR + Terminal + Karta + Perechisleniya) - Naqd xarajat - Inkassatsiya = Naqd tushum - Naqd xarajat - Inkassatsiya
     const kassaOstatkaByMonth = totalIncomeByMonth.map((inc, idx) => {
-      const nonCashInc = (incomeByMethodMonths.qrcode[idx] || 0) + (incomeByMethodMonths.terminal[idx] || 0) + (incomeByMethodMonths.transfer[idx] || 0) + (incomeByMethodMonths.perechisleniya[idx] || 0);
+      const nonCashInc = (incomeByMethodMonths.qrcode[idx] || 0) + (incomeByMethodMonths.terminal[idx] || 0) + (incomeByMethodMonths.transfer[idx] || 0) + (incomeByMethodMonths.perechisleniya[idx] || 0) + (incomeByMethodMonths.valyuta_hisob[idx] || 0);
       const cashInc = inc - nonCashInc;
       return cashInc - (cashExpenseByMonth[idx] || 0) - (inkassatsiyaByMonth[idx] || 0);
     });
     const bankOstatkaByMonth = totalIncomeByMonth.map((_, idx) => {
-      const nonCashInc = (incomeByMethodMonths.qrcode[idx] || 0) + (incomeByMethodMonths.terminal[idx] || 0) + (incomeByMethodMonths.transfer[idx] || 0) + (incomeByMethodMonths.perechisleniya[idx] || 0);
+      const nonCashInc = (incomeByMethodMonths.qrcode[idx] || 0) + (incomeByMethodMonths.terminal[idx] || 0) + (incomeByMethodMonths.transfer[idx] || 0) + (incomeByMethodMonths.perechisleniya[idx] || 0) + (incomeByMethodMonths.valyuta_hisob[idx] || 0);
       return nonCashInc + (inkassatsiyaByMonth[idx] || 0) - (bankExpenseByMonth[idx] || 0);
     });
     const grandTotalKassaOstatka = kassaOstatkaByMonth.reduce((a, b) => a + b, 0);
@@ -1649,7 +1660,7 @@ router.get('/drilldown', authenticate, authorize('owner'), async (req, res) => {
             ...(targetBranchId ? { branchId: targetBranchId } : {})
           },
           createdAt: { gte: startDate, lte: endDate },
-          ...(rowKey && ['cash', 'qrcode', 'transfer', 'terminal', 'perechisleniya'].includes(rowKey) ? { method: rowKey } : {})
+          ...(rowKey && ['cash', 'qrcode', 'transfer', 'terminal', 'perechisleniya', 'valyuta_hisob'].includes(rowKey) ? { method: rowKey } : {})
         },
         include: {
           booking: {

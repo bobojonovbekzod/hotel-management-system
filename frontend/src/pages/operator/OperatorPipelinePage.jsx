@@ -22,7 +22,9 @@ import {
   ChevronLeft,
   ChevronRight,
   Loader2,
-  Megaphone } from 'lucide-react';
+  Megaphone,
+  Pencil,
+  X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../../lib/api';
 import { io } from 'socket.io-client';
@@ -114,6 +116,13 @@ export default function OperatorPipelinePage() {
   const [loadingRecordings, setLoadingRecordings] = useState(false);
   const [revenueInput, setRevenueInput] = useState('');
   const [isSavingRevenue, setIsSavingRevenue] = useState(false);
+  const [editingCreatedAt, setEditingCreatedAt] = useState(false);
+  const [createdAtInput, setCreatedAtInput] = useState('');
+  const [isSavingCreatedAt, setIsSavingCreatedAt] = useState(false);
+
+  useEffect(() => {
+    setEditingCreatedAt(false);
+  }, [activeLeadModal?.id]);
 
   // Branches state
   const [branches, setBranches] = useState([]);
@@ -239,18 +248,14 @@ export default function OperatorPipelinePage() {
     formatTimer
   } = useSip();
 
-  // 10 STAGES
+  // 6 STAGES
   const stages = [
     { key: 'new', label: "Yangi lid", color: '#f59e0b', gradient: 'from-amber-500 to-amber-600', badgeBg: 'bg-amber-500 text-white' },
     { key: 'no_answer', label: "Ko'tarmadi", color: '#3b82f6', gradient: 'from-blue-500 to-blue-600', badgeBg: 'bg-blue-500 text-white' },
     { key: 'info_given', label: "Ma'lumot berildi", color: '#8b5cf6', gradient: 'from-purple-500 to-purple-600', badgeBg: 'bg-purple-500 text-white' },
-    { key: 'booked', label: "Bron qilindi", color: '#06b6d4', gradient: 'from-cyan-500 to-cyan-600', badgeBg: 'bg-cyan-500 text-white' },
+    { key: 'booked', label: "Bron bo'ldi", color: '#06b6d4', gradient: 'from-cyan-500 to-cyan-600', badgeBg: 'bg-cyan-500 text-white' },
     { key: 'sold', label: "Sotuv bo'ldi", color: '#10b981', gradient: 'from-emerald-500 to-emerald-600', badgeBg: 'bg-emerald-500 text-white' },
-    { key: 'deferred', label: "Xarid keyinroq", color: '#6366f1', gradient: 'from-indigo-500 to-indigo-600', badgeBg: 'bg-indigo-500 text-white' },
-    { key: 'repeat_sale', label: "Qayta sotuv", color: '#14b8a6', gradient: 'from-teal-500 to-teal-600', badgeBg: 'bg-teal-500 text-white' },
-    { key: 'rejected', label: "Rad etildi", color: '#f43f5e', gradient: 'from-rose-500 to-rose-600', badgeBg: 'bg-rose-500 text-white' },
-    { key: 'not_our_cat', label: "Boshqa kategoriya", color: '#64748b', gradient: 'from-slate-500 to-slate-600', badgeBg: 'bg-slate-500 text-white' },
-    { key: 'expired', label: "Eskirgan lid", color: '#475569', gradient: 'from-zinc-500 to-zinc-600', badgeBg: 'bg-zinc-600 text-white' }
+    { key: 'rejected', label: "Rad etildi", color: '#f43f5e', gradient: 'from-rose-500 to-rose-600', badgeBg: 'bg-rose-500 text-white' }
   ];
 
   const fetchLeads = async () => {
@@ -285,7 +290,12 @@ export default function OperatorPipelinePage() {
       toast.success(`Yangi Lid keldi: ${displayName} 🎉`, { duration: 5000 });
     });
     socket.on('lead_updated', (updatedData) => {
-      setLeads(prev => prev.map(l => (l.dbId === updatedData.dbId || l.id === updatedData.id) ? { ...l, ...updatedData } : l));
+      const normalized = {
+        ...updatedData,
+        ...(updatedData.createdAt ? { rawCreatedAt: updatedData.rawCreatedAt || updatedData.createdAt } : {})
+      };
+      setLeads(prev => prev.map(l => (l.dbId === normalized.dbId || l.id === normalized.id) ? { ...l, ...normalized } : l));
+      setActiveLeadModal(prev => (prev && (prev.dbId === normalized.dbId || prev.id === normalized.id)) ? { ...prev, ...normalized } : prev);
     });
     return () => socket.disconnect();
   }, []);
@@ -439,6 +449,44 @@ export default function OperatorPipelinePage() {
       toast.error("Summani saqlashda xatolik yuz berdi");
     } finally {
       setIsSavingRevenue(false);
+    }
+  };
+
+  const toDatetimeLocalValue = (val) => {
+    if (!val) return '';
+    const d = new Date(val);
+    if (isNaN(d.getTime())) return '';
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  };
+
+  const handleSaveCreatedAt = async () => {
+    if (!activeLeadModal || !createdAtInput || isSavingCreatedAt) return;
+    const parsed = new Date(createdAtInput);
+    if (isNaN(parsed.getTime())) {
+      toast.error("Sana noto'g'ri kiritilgan");
+      return;
+    }
+    setIsSavingCreatedAt(true);
+    const isoDate = parsed.toISOString();
+    try {
+      const dbId = activeLeadModal.dbId || activeLeadModal.id;
+      const cleanId = String(dbId).replace('Lead #', '');
+      await api.patch(`/leads/${cleanId}`, { createdAt: isoDate });
+      const updatedLead = {
+        ...activeLeadModal,
+        rawCreatedAt: isoDate,
+        createdAt: isoDate
+      };
+      setActiveLeadModal(updatedLead);
+      setLeads(prev => prev.map(l => (l.id === activeLeadModal.id || l.dbId === activeLeadModal.dbId) ? updatedLead : l));
+      setEditingCreatedAt(false);
+      toast.success("Qo'shilgan sana yangilandi");
+    } catch (err) {
+      console.error('Error updating createdAt:', err);
+      toast.error("Sanani saqlashda xatolik yuz berdi");
+    } finally {
+      setIsSavingCreatedAt(false);
     }
   };
 
@@ -638,7 +686,7 @@ export default function OperatorPipelinePage() {
           <div>
             <h1 className="text-lg font-black text-slate-900 flex items-center gap-2">
               Sotuv Voronkasi (CRM Pipeline)
-              <span className="text-[11px] bg-slate-100 text-slate-600 font-bold px-2 py-0.5 rounded-lg border border-slate-200">10 bosqich</span>
+              <span className="text-[11px] bg-slate-100 text-slate-600 font-bold px-2 py-0.5 rounded-lg border border-slate-200">{stages.length} bosqich</span>
             </h1>
             <p className="text-[11px] text-slate-500">Lidlarni bosqichlar orasida surish (drag & drop) orqali boshqaring</p>
           </div>
@@ -717,9 +765,9 @@ export default function OperatorPipelinePage() {
             e.preventDefault();
             e.dataTransfer.dropEffect = 'move';
           }}
-          className="flex-1 p-4 overflow-x-auto custom-scrollbar flex items-stretch"
+          className="flex-1 p-3 overflow-x-auto custom-scrollbar flex items-stretch"
         >
-          <div className="flex gap-4 items-stretch min-w-max h-full pb-1">
+          <div className="flex gap-3 items-stretch min-w-max h-full pb-1">
             {stages.map((stage) => {
               const { count, sum } = getStageTotal(stage.key);
               const stageLeads = filteredLeads.filter(l => l.stage === stage.key);
@@ -731,21 +779,21 @@ export default function OperatorPipelinePage() {
                 onDragOver={(e) => handleDragOver(e, stage.key)}
                 onDragLeave={(e) => handleDragLeave(e, stage.key)}
                 onDrop={(e) => handleDrop(e, stage.key)}
-                className={`w-[315px] shrink-0 rounded-3xl border transition-all duration-200 flex flex-col h-full ${
+                className={`w-[265px] shrink-0 rounded-3xl border transition-all duration-200 flex flex-col h-full ${
                   isTargetDropZone
                     ? 'bg-blue-50/90 border-blue-500 ring-2 ring-blue-400 shadow-xl scale-[1.01]'
                     : 'bg-[#dfe6ed]/90 border-slate-300/80 shadow-xs'
                 }`}
               >
                 {/* Column Header - compact & non-shrinking */}
-                <div className="p-3.5 border-b border-slate-200 space-y-1.5 rounded-t-3xl relative overflow-hidden bg-white shadow-2xs shrink-0">
+                <div className="p-3 border-b border-slate-200 space-y-1.5 rounded-t-3xl relative overflow-hidden bg-white shadow-2xs shrink-0">
                   <div className={`h-1.5 absolute top-0 left-0 right-0 bg-gradient-to-r ${stage.gradient}`} />
                   
-                  <div className="flex items-center justify-between pt-1">
-                    <h3 className="font-black text-xs uppercase tracking-wider text-slate-800 truncate max-w-[190px]">
+                  <div className="flex items-center justify-between gap-1.5 pt-1">
+                    <h3 className="font-black text-xs uppercase tracking-wider text-slate-800 truncate">
                       {stage.label}
                     </h3>
-                    <span className={`px-2.5 py-0.5 text-white font-extrabold text-[11px] rounded-full shadow-xs ${stage.badgeBg}`}>
+                    <span className={`px-2.5 py-0.5 text-white font-extrabold text-[11px] rounded-full shadow-xs shrink-0 ${stage.badgeBg}`}>
                       {count}
                     </span>
                   </div>
@@ -766,7 +814,7 @@ export default function OperatorPipelinePage() {
                 </div>
 
                 {/* Lead Cards Container - expands full height to footer with smooth scroll */}
-                <div className="p-3 space-y-2.5 overflow-y-auto flex-1 custom-scrollbar min-h-0">
+                <div className="p-2.5 space-y-2.5 overflow-y-auto flex-1 custom-scrollbar min-h-0">
                   {stageLeads.length === 0 ? (
                     <div className="h-36 border border-dashed border-slate-300/80 rounded-2xl flex flex-col items-center justify-center text-slate-400 text-xs font-medium gap-1.5">
                       <span className="text-base">📭</span>
@@ -788,7 +836,7 @@ export default function OperatorPipelinePage() {
                           onDragStart={(e) => handleDragStart(e, lead.id || lead.dbId)}
                           onDragEnd={() => { setDraggedLeadId(null); setDragOverStage(null); stopAutoScroll(); }}
                           onClick={() => setActiveLeadModal(lead)}
-                          className={`bg-white hover:bg-slate-50/90 border rounded-2xl p-4 shadow-xs hover:shadow-md cursor-grab active:cursor-grabbing transition-all space-y-2.5 group relative ${
+                          className={`bg-white hover:bg-slate-50/90 border rounded-2xl p-3 shadow-xs hover:shadow-md cursor-grab active:cursor-grabbing transition-all space-y-2.5 group relative ${
                             isBeingDragged 
                               ? 'opacity-30 border-dashed border-blue-500 scale-95 shadow-none' 
                               : 'border-slate-200/90 hover:border-blue-300'
@@ -830,8 +878,8 @@ export default function OperatorPipelinePage() {
                           </div>
 
                           {/* Row 3: Phone + Call Action */}
-                          <div className="pl-1.5 flex items-center justify-between">
-                            <div className="flex items-center gap-1.5 text-xs text-slate-700 font-mono font-bold bg-slate-50 border border-slate-200 px-2.5 py-1 rounded-lg flex-1 mr-2 min-w-0">
+                          <div className="pl-1.5 flex items-center justify-between gap-1.5">
+                            <div className="flex items-center gap-1.5 text-xs text-slate-700 font-mono font-bold bg-slate-50 border border-slate-200 px-2 py-1 rounded-lg flex-1 min-w-0">
                               <Phone className="w-3 h-3 text-blue-500 shrink-0" />
                               <span className="truncate">{displayPhone}</span>
                             </div>
@@ -841,7 +889,7 @@ export default function OperatorPipelinePage() {
                                 e.stopPropagation();
                                 handleStartCall(lead.phone);
                               }}
-                              className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 hover:bg-emerald-600 hover:text-white border border-emerald-200 flex items-center justify-center transition-all shadow-2xs active:scale-90 shrink-0 ml-2"
+                              className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 hover:bg-emerald-600 hover:text-white border border-emerald-200 flex items-center justify-center transition-all shadow-2xs active:scale-90 shrink-0"
                               title="Qo'ng'iroq qilish"
                             >
                               <PhoneCall className="w-4 h-4" />
@@ -884,8 +932,8 @@ export default function OperatorPipelinePage() {
                           </div>
 
                           {/* Revenue & Quick Stage Select */}
-                          <div className="pl-1.5 pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
-                            <span className="font-extrabold text-emerald-600 text-xs">
+                          <div className="pl-1.5 pt-2 border-t border-slate-100 flex items-center justify-between gap-1.5 text-xs">
+                            <span className="font-extrabold text-emerald-600 text-xs truncate">
                               {lead.revenue > 0 ? `${Number(lead.revenue).toLocaleString()} so'm` : "0 so\'m"}
                             </span>
 
@@ -893,7 +941,7 @@ export default function OperatorPipelinePage() {
                               value={lead.stage}
                               onClick={(e) => e.stopPropagation()}
                               onChange={(e) => moveLeadStage(lead.id || lead.dbId, e.target.value)}
-                              className="bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-lg px-2 py-0.5 text-[11px] focus:outline-none focus:border-blue-500 font-bold transition-colors cursor-pointer"
+                              className="bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-lg px-1.5 py-0.5 text-[11px] focus:outline-none focus:border-blue-500 font-bold transition-colors cursor-pointer shrink-0 max-w-[125px]"
                             >
                               {stages.map(s => (
                                 <option key={s.key} value={s.key}>{s.label}</option>
@@ -977,12 +1025,52 @@ export default function OperatorPipelinePage() {
                 <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-3 text-xs">
                   <h4 className="font-extrabold text-slate-400 uppercase tracking-wider text-[11px]">Bitim Ma'lumotlari</h4>
                   
-                  <div className="flex justify-between py-2 border-b border-slate-100 font-semibold">
-                    <span className="text-slate-500">Qo'shilgan sana:</span>
-                    <span className="font-bold text-slate-800 flex items-center gap-1 font-mono">
-                      <Calendar className="w-3 h-3 text-blue-600" />
-                      {formatLeadDate(activeLeadModal.rawCreatedAt || activeLeadModal.createdAt) || 'Bugun'} {formatLeadTime(activeLeadModal.rawCreatedAt || activeLeadModal.createdAt)}
-                    </span>
+                  <div className={`py-2 border-b border-slate-100 font-semibold ${editingCreatedAt ? 'flex flex-col gap-2' : 'flex items-center justify-between gap-2'}`}>
+                    <span className="text-slate-500 shrink-0">Qo'shilgan sana:</span>
+                    {editingCreatedAt ? (
+                      <div className="flex items-center gap-1.5 w-full">
+                        <input
+                          type="datetime-local"
+                          value={createdAtInput}
+                          onChange={(e) => setCreatedAtInput(e.target.value)}
+                          className="flex-1 min-w-0 bg-slate-50 border border-blue-300 rounded-lg px-2 py-1.5 text-[11px] font-mono text-slate-800 focus:outline-none focus:border-blue-500"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleSaveCreatedAt}
+                          disabled={isSavingCreatedAt}
+                          className="p-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white disabled:opacity-50 shrink-0"
+                          title="Saqlash"
+                        >
+                          {isSavingCreatedAt ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingCreatedAt(false)}
+                          disabled={isSavingCreatedAt}
+                          className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 shrink-0"
+                          title="Bekor qilish"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ) : (
+                      <span className="font-bold text-slate-800 flex items-center gap-1.5 font-mono">
+                        <Calendar className="w-3 h-3 text-blue-600" />
+                        {formatLeadDate(activeLeadModal.rawCreatedAt || activeLeadModal.createdAt) || 'Bugun'} {formatLeadTime(activeLeadModal.rawCreatedAt || activeLeadModal.createdAt)}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCreatedAtInput(toDatetimeLocalValue(activeLeadModal.rawCreatedAt || activeLeadModal.createdAt));
+                            setEditingCreatedAt(true);
+                          }}
+                          className="p-1 rounded-md text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors"
+                          title="Sanani tahrirlash"
+                        >
+                          <Pencil className="w-3 h-3" />
+                        </button>
+                      </span>
+                    )}
                   </div>
 
                   <div className="flex justify-between py-2 border-b border-slate-100 font-semibold">

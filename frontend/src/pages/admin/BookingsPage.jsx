@@ -44,6 +44,7 @@ const paymentIcon = {
   terminal: <CreditCard size={16} className="text-blue-500" title="Terminal" />, 
   qrcode: <Smartphone size={16} className="text-orange-500" title="QR Code" />,
   perechisleniya: <CreditCard size={16} className="text-indigo-500" title="Perechisleniya" />,
+  valyuta_hisob: <CreditCard size={16} className="text-cyan-600" title="Valyuta hisob raqam" />,
   mixed: <List size={16} className="text-purple-500" title="Aralash" />
 };
 

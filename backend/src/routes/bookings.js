@@ -152,10 +152,11 @@ router.post('/', authenticate, authorize('admin', 'director', 'owner'), async (r
   try {
     const {
       roomId, checkIn, checkOutExpected, totalPrice, notes, shiftId,
-      primaryGuest, additionalGuests, payments, bookingType, monthlyFee, rentEntireRoom
+      primaryGuest, additionalGuests, payments, bookingType, monthlyFee, rentEntireRoom,
+      isSalesChannel
     } = req.body;
 
-    if ((payments || []).some(p => parseFloat(p.amount) > 0 && !['cash', 'terminal', 'qrcode', 'transfer', 'perechisleniya'].includes(p.method))) {
+    if ((payments || []).some(p => parseFloat(p.amount) > 0 && !['cash', 'terminal', 'qrcode', 'transfer', 'perechisleniya', 'valyuta_hisob'].includes(p.method))) {
       return res.status(400).json({ success: false, message: "To'lov usulini tanlang" });
     }
 
@@ -294,7 +295,8 @@ router.post('/', authenticate, authorize('admin', 'director', 'owner'), async (r
         paymentMethod: mainPaymentMethod,
         shiftType,
         notes,
-        bookingType: bookingType || 'daily'
+        bookingType: bookingType || 'daily',
+        isSalesChannel: Boolean(isSalesChannel)
       },
     });
 
@@ -914,7 +916,7 @@ router.put('/:id/checkout', authenticate, authorize('admin', 'director', 'owner'
     if (extraPaid < 0) {
       return res.status(400).json({ success: false, message: "To'lov summasi noto'g'ri." });
     }
-    const extraMethod = ['cash', 'terminal', 'qrcode', 'transfer', 'perechisleniya'].includes(paymentMethod) ? paymentMethod : 'cash';
+    const extraMethod = ['cash', 'terminal', 'qrcode', 'transfer', 'perechisleniya', 'valyuta_hisob'].includes(paymentMethod) ? paymentMethod : 'cash';
     const extraShiftId = extraPaid > 0 ? await activeShiftIdOf(req.user) : null;
     if (extraPaid > 0 && !extraShiftId && req.user.role === 'admin') {
       return res.status(403).json({ success: false, message: 'Avval smena boshlang!' });

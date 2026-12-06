@@ -180,25 +180,20 @@ export default function FrontDeskPage() {
           <p className="text-slate-600 text-sm">Mehmonlarni kutib olish va xonalarni boshqarish</p>
         </div>
 
-        <div className="flex items-center gap-4 bg-slate-50 p-2 rounded-xl border border-slate-300">
-          {activeShift ? (
-            <>
-              <div className="px-4 py-2">
-                <p className="text-xs text-slate-600">Smena daromadi</p>
-                <p className="font-bold text-emerald-400">{activeShift.totalIncome.toLocaleString()} so'm</p>
-              </div>
-            </>
-          ) : user?.role !== 'director' ? (
-            <button
-              onClick={startShift}
-              className="px-6 py-3 bg-primary-600 text-white rounded-xl font-medium hover:bg-primary-700 transition-colors shadow-sm shadow-primary-500/20"
-            >
-              Smenalar sahifasiga o'tish
-            </button>
-          ) : (
-            <div className="px-4 py-2 text-slate-500 font-medium">Hozircha faol smena yo'q</div>
-          )}
-        </div>
+        {!activeShift && (
+          <div className="flex items-center gap-4 bg-slate-50 p-2 rounded-xl border border-slate-300">
+            {user?.role !== 'director' ? (
+              <button
+                onClick={startShift}
+                className="px-6 py-3 bg-primary-600 text-white rounded-xl font-medium hover:bg-primary-700 transition-colors shadow-sm shadow-primary-500/20"
+              >
+                Smenalar sahifasiga o'tish
+              </button>
+            ) : (
+              <div className="px-4 py-2 text-slate-500 font-medium">Hozircha faol smena yo'q</div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Rooms Grid */}

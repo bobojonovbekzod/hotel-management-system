@@ -316,7 +316,8 @@ router.get('/dashboard', authenticate, authorize('investor', 'owner', 'director'
       card: payments.filter(p => p.method === 'card' || p.method === 'terminal').reduce((sum, p) => sum + (p.amount || 0), 0),
       qrcode: payments.filter(p => p.method === 'qrcode' || p.method === 'qr').reduce((sum, p) => sum + (p.amount || 0), 0),
       transfer: payments.filter(p => p.method === 'transfer').reduce((sum, p) => sum + (p.amount || 0), 0),
-      perechisleniya: payments.filter(p => p.method === 'perechisleniya').reduce((sum, p) => sum + (p.amount || 0), 0)
+      perechisleniya: payments.filter(p => p.method === 'perechisleniya').reduce((sum, p) => sum + (p.amount || 0), 0),
+      valyuta_hisob: payments.filter(p => p.method === 'valyuta_hisob').reduce((sum, p) => sum + (p.amount || 0), 0)
     };
 
     // 2. Total Expenses (Owner va admin kiritgan barcha filial xarajatlari — expenseDate bo'yicha)

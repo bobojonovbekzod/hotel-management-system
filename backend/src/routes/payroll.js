@@ -319,7 +319,30 @@ router.get('/', authenticate, authorize('owner', 'director'), async (req, res) =
       });
     }
 
-    res.json({ success: true, data: report });
+    const dailyWorkersAgg = await prisma.expense.aggregate({
+      where: {
+        companyId: req.user.companyId,
+        ...(targetBranchId ? { branchId: targetBranchId } : {}),
+        expenseDate: { gte: startDate, lte: endDate },
+        category: {
+          name: {
+            contains: 'kunlik ishchi',
+            mode: 'insensitive'
+          }
+        }
+      },
+      _sum: { amount: true },
+      _count: { id: true }
+    });
+
+    res.json({
+      success: true,
+      data: report,
+      dailyWorkers: {
+        total: dailyWorkersAgg._sum.amount || 0,
+        count: dailyWorkersAgg._count.id || 0
+      }
+    });
   } catch (error) {
     console.error(error);
     res.status(500).json({ success: false, message: 'Server xatosi.' });

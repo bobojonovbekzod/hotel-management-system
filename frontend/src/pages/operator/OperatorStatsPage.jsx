@@ -28,10 +28,47 @@ import { io } from 'socket.io-client';
 import { useSip } from '../../contexts/SipContext';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Cell } from 'recharts';
 
+const MONTH_OPTIONS = [
+  { value: '0', label: 'Yanvar' },
+  { value: '1', label: 'Fevral' },
+  { value: '2', label: 'Mart' },
+  { value: '3', label: 'Aprel' },
+  { value: '4', label: 'May' },
+  { value: '5', label: 'Iyun' },
+  { value: '6', label: 'Iyul' },
+  { value: '7', label: 'Avgust' },
+  { value: '8', label: 'Sentabr' },
+  { value: '9', label: 'Oktabr' },
+  { value: '10', label: 'Noyabr' },
+  { value: '11', label: 'Dekabr' }
+];
+
+const formatDateInput = (d) => {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+};
+
+const cleanPhoneForDial = (phone) => {
+  if (!phone) return '';
+  const digits = String(phone).replace(/\D/g, '');
+  if (digits.startsWith('998') && digits.length === 12) return digits.slice(3);
+  if (digits.length === 9) return digits;
+  if (digits.length > 9 && digits.startsWith('8')) return digits.slice(1);
+  return digits || String(phone).replace(/[\s+()-]/g, '');
+};
+
 export default function OperatorStatsPage() {
-  const [kpiTimePeriod, setKpiTimePeriod] = useState('month'); // 'today', 'week', 'month'
-  const [selectedMonth, setSelectedMonth] = useState(''); // '' means current month, '0' = Jan, etc.
-  const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
+  const now = new Date();
+  const currentYear = now.getFullYear();
+  const yearOptions = Array.from(new Set([2025, currentYear - 1, currentYear])).sort((a, b) => b - a);
+
+  const [kpiTimePeriod, setKpiTimePeriod] = useState('month'); // 'today', 'week', 'month', 'all', 'custom'
+  const [selectedMonth, setSelectedMonth] = useState(String(now.getMonth()));
+  const [selectedYear, setSelectedYear] = useState(currentYear);
+  const [startDate, setStartDate] = useState(() => formatDateInput(new Date(now.getFullYear(), now.getMonth(), 1)));
+  const [endDate, setEndDate] = useState(() => formatDateInput(now));
   const [loading, setLoading] = useState(true);
 
   // Use Global SIP Context
@@ -68,15 +105,17 @@ export default function OperatorStatsPage() {
   });
 
   const [dailyViewMode, setDailyViewMode] = useState('chart');
-  const [leads, setLeads] = useState([]);
 
   // Fetch KPI Stats
-  const fetchStats = async () => {
+  const fetchStats = async (showLoader = false) => {
     try {
-      const params = { period: kpiTimePeriod };
-      if (kpiTimePeriod === 'month' && selectedMonth !== '') {
+      if (showLoader) setLoading(true);
+      const params = { period: kpiTimePeriod, year: selectedYear };
+      if (kpiTimePeriod === 'month') {
         params.month = selectedMonth;
-        params.year = selectedYear;
+      } else if (kpiTimePeriod === 'custom') {
+        if (startDate) params.startDate = startDate;
+        if (endDate) params.endDate = endDate;
       }
       const res = await api.get('/leads/stats', { params });
       if (res.data?.success) {
@@ -84,42 +123,39 @@ export default function OperatorStatsPage() {
       }
     } catch (err) {
       console.error('Error fetching stats:', err);
+    } finally {
+      if (showLoader) setLoading(false);
     }
   };
 
-  const fetchLeads = async () => {
-    try {
-      const res = await api.get('/leads');
-      if (res.data?.success) {
-        setLeads(res.data.data);
-      }
-    } catch (err) {
-      console.error('Error fetching leads:', err);
-    }
-  };
+  const fetchStatsRef = useRef(fetchStats);
+  fetchStatsRef.current = fetchStats;
 
   useEffect(() => {
-    const load = async () => {
-      setLoading(true);
-      await Promise.all([fetchStats(), fetchLeads()]);
-      setLoading(false);
-    };
-    load();
-  }, [kpiTimePeriod, selectedMonth, selectedYear]);
+    if (kpiTimePeriod === 'custom' && (!startDate || !endDate)) return;
+    fetchStats(true);
+  }, [kpiTimePeriod, selectedMonth, selectedYear, startDate, endDate]);
 
-  // Real-time socket
+  // Real-time socket (always uses latest filter params via ref)
   useEffect(() => {
     const socket = io(window.location.origin, { transports: ['websocket', 'polling'] });
     socket.on('new_lead_received', () => {
-      fetchStats();
-      fetchLeads();
+      fetchStatsRef.current(false);
     });
     socket.on('lead_updated', () => {
-      fetchStats();
-      fetchLeads();
+      fetchStatsRef.current(false);
     });
     return () => socket.disconnect();
   }, []);
+
+  const activePeriodLabel = (() => {
+    if (kpiTimePeriod === 'today') return 'Bugungi';
+    if (kpiTimePeriod === 'week') return 'Joriy haftadagi';
+    if (kpiTimePeriod === 'all') return "Barcha vaqt bo'yicha";
+    if (kpiTimePeriod === 'custom') return `${startDate} — ${endDate} oralig'idagi`;
+    const mName = MONTH_OPTIONS.find(m => m.value === String(selectedMonth))?.label || '';
+    return `${mName} ${selectedYear} oyidagi`;
+  })();
 
   const handleStartCall = (targetPhone = null) => {
     const rawNumber = targetPhone || dialNumber || '';
@@ -148,50 +184,65 @@ export default function OperatorStatsPage() {
         </div>
 
         {/* Time Filter Buttons */}
-        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2.5">
-          <div className="flex items-center gap-2">
-            {kpiTimePeriod === 'month' && (
-              <select 
-                value={selectedMonth} 
+        <div className="flex flex-wrap items-center gap-2.5">
+          {kpiTimePeriod === 'month' && (
+            <div className="flex items-center gap-1.5">
+              <select
+                value={selectedMonth}
                 onChange={(e) => setSelectedMonth(e.target.value)}
-                className="bg-white border border-slate-200 text-slate-700 text-xs font-bold rounded-xl px-3 py-2 shadow-2xs focus:outline-none focus:border-blue-500"
+                className="bg-white border border-slate-200 text-slate-700 text-xs font-bold rounded-xl px-3 py-2 shadow-2xs focus:outline-none focus:border-blue-500 cursor-pointer"
               >
-                <option value="">Joriy oy</option>
-                <option value="0">Yanvar</option>
-                <option value="1">Fevral</option>
-                <option value="2">Mart</option>
-                <option value="3">Aprel</option>
-                <option value="4">May</option>
-                <option value="5">Iyun</option>
-                <option value="6">Iyul</option>
-                <option value="7">Avgust</option>
-                <option value="8">Sentabr</option>
-                <option value="9">Oktabr</option>
-                <option value="10">Noyabr</option>
-                <option value="11">Dekabr</option>
+                {MONTH_OPTIONS.map((m) => (
+                  <option key={m.value} value={m.value}>{m.label}</option>
+                ))}
               </select>
-            )}
 
-            <div className="flex bg-slate-100 p-1 rounded-2xl border border-slate-200 text-xs font-bold gap-1 shadow-2xs">
-              <button
-                onClick={() => { setKpiTimePeriod('today'); setSelectedMonth(''); }}
-                className={`px-4 py-2 rounded-xl transition-all ${kpiTimePeriod === 'today' ? 'bg-white text-blue-600 shadow-sm font-black' : 'text-slate-600 hover:text-slate-900'}`}
+              <select
+                value={selectedYear}
+                onChange={(e) => setSelectedYear(Number(e.target.value))}
+                className="bg-white border border-slate-200 text-slate-700 text-xs font-bold rounded-xl px-2.5 py-2 shadow-2xs focus:outline-none focus:border-blue-500 cursor-pointer"
               >
-                Bugun
-              </button>
-              <button
-                onClick={() => { setKpiTimePeriod('week'); setSelectedMonth(''); }}
-                className={`px-4 py-2 rounded-xl transition-all ${kpiTimePeriod === 'week' ? 'bg-white text-blue-600 shadow-sm font-black' : 'text-slate-600 hover:text-slate-900'}`}
-              >
-                Haftalik
-              </button>
-              <button
-                onClick={() => setKpiTimePeriod('month')}
-                className={`px-4 py-2 rounded-xl transition-all ${kpiTimePeriod === 'month' ? 'bg-white text-blue-600 shadow-sm font-black' : 'text-slate-600 hover:text-slate-900'}`}
-              >
-                Oylik
-              </button>
+                {yearOptions.map((y) => (
+                  <option key={y} value={y}>{y}</option>
+                ))}
+              </select>
             </div>
+          )}
+
+          {kpiTimePeriod === 'custom' && (
+            <div className="flex items-center gap-1.5 text-xs">
+              <input
+                type="date"
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
+                className="bg-white border border-slate-200 text-slate-700 font-bold rounded-xl px-2.5 py-1.5 shadow-2xs focus:outline-none focus:border-blue-500"
+              />
+              <span className="text-slate-400 font-bold">—</span>
+              <input
+                type="date"
+                value={endDate}
+                onChange={(e) => setEndDate(e.target.value)}
+                className="bg-white border border-slate-200 text-slate-700 font-bold rounded-xl px-2.5 py-1.5 shadow-2xs focus:outline-none focus:border-blue-500"
+              />
+            </div>
+          )}
+
+          <div className="flex flex-wrap bg-slate-100 p-1 rounded-2xl border border-slate-200 text-xs font-bold gap-1 shadow-2xs">
+            {[
+              { key: 'today', label: 'Bugun' },
+              { key: 'week', label: 'Haftalik' },
+              { key: 'month', label: 'Oylik' },
+              { key: 'all', label: 'Barchasi' },
+              { key: 'custom', label: 'Kalendar' }
+            ].map((tab) => (
+              <button
+                key={tab.key}
+                onClick={() => setKpiTimePeriod(tab.key)}
+                className={`px-3.5 py-2 rounded-xl transition-all ${kpiTimePeriod === tab.key ? 'bg-white text-blue-600 shadow-sm font-black' : 'text-slate-600 hover:text-slate-900'}`}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
 
           <div className={`px-3 py-2 rounded-xl text-xs font-bold border flex items-center gap-2 shadow-2xs ${
@@ -207,7 +258,7 @@ export default function OperatorStatsPage() {
       {loading ? (
         <div className="flex-1 flex flex-col items-center justify-center gap-3 p-16">
           <div className="relative flex items-center justify-center">
-            <div className="w-12 h-12 border-3 border-blue-500/20 border-t-blue-600 rounded-full animate-spin shadow-md" />
+            <div className="w-12 h-12 border-4 border-blue-500/20 border-t-blue-600 rounded-full animate-spin shadow-md" />
             <BarChart3 className="w-5 h-5 text-blue-600 absolute inset-0 m-auto animate-pulse" />
           </div>
           <div className="text-center space-y-0.5">
@@ -364,7 +415,7 @@ export default function OperatorStatsPage() {
                   Kunlik Lidlar Dinamikasi (Manbalar kesimida)
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Tanlangan oydagi har bir kun bo'yicha Instagram AI, Instagram Ads va Operator lidlari taqsimoti
+                  {activePeriodLabel} har bir kun bo'yicha Instagram AI, Instagram Ads va Operator lidlari taqsimoti
                 </p>
               </div>
 
@@ -582,9 +633,23 @@ export default function OperatorStatsPage() {
                     cursor={{ fill: '#f8fafc' }}
                     contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)', fontWeight: 'bold', fontSize: '12px' }}
                   />
-                  <Bar dataKey="count" name="Lidlar soni" radius={[6, 6, 0, 0]}>
+                  <Bar
+                    dataKey="count"
+                    name="Lidlar soni"
+                    radius={[6, 6, 0, 0]}
+                    className="cursor-pointer"
+                    onClick={(_, index) => {
+                      if (index !== undefined && index !== null) {
+                        setKpiTimePeriod('month');
+                        setSelectedMonth(String(index));
+                      }
+                    }}
+                  >
                     {stats.monthlyLeads.map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={entry.month === (['Yan','Fev','Mar','Apr','May','Iyun','Iyul','Avg','Sen','Okt','Noy','Dek'][new Date().getMonth()]) && selectedMonth === '' ? '#3b82f6' : (index.toString() === selectedMonth ? '#3b82f6' : '#94a3b8')} />
+                      <Cell
+                        key={`cell-${index}`}
+                        fill={kpiTimePeriod === 'month' && String(index) === String(selectedMonth) ? '#3b82f6' : '#94a3b8'}
+                      />
                     ))}
                   </Bar>
                 </BarChart>

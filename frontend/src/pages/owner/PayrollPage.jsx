@@ -21,6 +21,7 @@ export default function PayrollPage() {
 
   // Staff Payroll state
   const [report, setReport] = useState([]);
+  const [dailyWorkers, setDailyWorkers] = useState({ total: 0, count: 0 });
   const [loading, setLoading] = useState(true);
 
   // Director KPI state
@@ -72,6 +73,7 @@ export default function PayrollPage() {
         params: { branchId: filterBranch, month: filterMonth }
       });
       setReport(res.data.data || []);
+      setDailyWorkers(res.data.dailyWorkers || { total: 0, count: 0 });
     } catch (err) {
       toast.error('Oylik hisobotini yuklashda xatolik');
     } finally {
@@ -550,6 +552,33 @@ export default function PayrollPage() {
                           </td>
                         </tr>
                       ))}
+                      {/* Statik qator: Kunlik ishchilar (Xarajatlar bo'limidan) */}
+                      <tr className="bg-amber-50/40 hover:bg-amber-50/70 transition-colors">
+                        <td className="table-td">
+                          <div className="flex flex-col max-w-[200px]">
+                            <span className="font-bold text-slate-900">Kunlik ishchilar</span>
+                            <span className="text-[10px] text-amber-700 uppercase tracking-wider font-semibold mt-0.5">Xarajatlardan</span>
+                          </div>
+                        </td>
+                        <td className="table-td text-center">
+                          <span className="text-xs font-medium text-amber-700">
+                            {dailyWorkers.count > 0 ? `${dailyWorkers.count} ta to'lov` : '—'}
+                          </span>
+                        </td>
+                        <td className="table-td text-right text-slate-400 text-sm">—</td>
+                        <td className="table-td text-right border-l border-slate-200 text-slate-400 text-sm">—</td>
+                        <td className="table-td text-right border-l border-slate-200 text-slate-400 text-sm">—</td>
+                        <td className="table-td text-right border-l border-slate-200 text-slate-400 text-sm">—</td>
+                        <td className="table-td text-right border-l border-slate-200 text-slate-400 text-sm">—</td>
+                        <td className="table-td text-right border-l border-slate-200 text-slate-400 text-sm">—</td>
+                        <td className="table-td text-right border-l border-slate-200 bg-emerald-50/40 text-slate-400 text-sm">—</td>
+                        <td className="table-td text-right border-l border-slate-200 bg-blue-50/40">
+                          <span className="text-base font-bold text-blue-700">
+                            {(dailyWorkers.total || 0).toLocaleString()}
+                          </span>
+                        </td>
+                        <td className="table-td text-center border-l border-slate-200 text-slate-400 text-sm">—</td>
+                      </tr>
                     </tbody>
                     <tfoot className="bg-slate-100 font-bold border-t-2 border-slate-300">
                       <tr>
@@ -580,6 +609,15 @@ export default function PayrollPage() {
                         </td>
                         <td className="table-td text-right border-l border-slate-200 bg-blue-100/60 text-blue-900 font-bold text-base">
                           {totalEarnedSum.toLocaleString()}
+                        </td>
+                        <td className="table-td text-center border-l border-slate-200">—</td>
+                      </tr>
+                      <tr className="bg-blue-50/70 border-t border-slate-300">
+                        <td colSpan={9} className="table-td text-left text-xs sm:text-sm font-bold text-slate-900">
+                          Xodimlar: {totalEarnedSum.toLocaleString()} + Kunlik ishchilar: {(dailyWorkers.total || 0).toLocaleString()}:
+                        </td>
+                        <td className="table-td text-right border-l border-slate-200 bg-blue-200/70 text-blue-950 font-extrabold text-base">
+                          {(totalEarnedSum + (dailyWorkers.total || 0)).toLocaleString()}
                         </td>
                         <td className="table-td text-center border-l border-slate-200">—</td>
                       </tr>
