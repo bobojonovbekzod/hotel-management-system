@@ -171,6 +171,7 @@ const ownerNavGroups = [
       { path: '/owner/expenses', icon: Wallet, label: 'Xarajatlar' },
       { path: '/owner/payroll', icon: Banknote, label: 'Oylik maosh' },
       { path: '/owner/finance', icon: LineChart, label: 'P&L, Cash Flow va Balans' },
+      { path: '/owner/payment-calendar', icon: CalendarDays, label: "To'lov kalendari" },
     ],
   },
   {

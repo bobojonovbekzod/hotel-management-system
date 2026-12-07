@@ -38,6 +38,7 @@ const StaffPage = lazy(() => import('./pages/staff/StaffPage'));
 const AttendancePage = lazy(() => import('./pages/admin/AttendancePage'));
 const PayrollPage = lazy(() => import('./pages/owner/PayrollPage'));
 const FinancePage = lazy(() => import('./pages/owner/FinancePage'));
+const PaymentCalendarPage = lazy(() => import('./pages/owner/PaymentCalendarPage'));
 const HRDashboardPage = lazy(() => import('./pages/owner/HRDashboardPage'));
 const CandidatesPage = lazy(() => import('./pages/admin/CandidatesPage'));
 
@@ -393,6 +394,11 @@ function AppRoutes() {
       <Route path="/owner/finance" element={
         <ProtectedRoute allowedRoles={['owner']}>
           <FinancePage />
+        </ProtectedRoute>
+      } />
+      <Route path="/owner/payment-calendar" element={
+        <ProtectedRoute allowedRoles={['owner']}>
+          <PaymentCalendarPage />
         </ProtectedRoute>
       } />
       <Route path="/owner/hr" element={

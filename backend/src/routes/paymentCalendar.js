@@ -1,0 +1,405 @@
+const express = require('express');
+const { PrismaClient } = require('@prisma/client');
+const { authenticate, authorize } = require('../middleware/auth');
+const reminderCron = require('../cron/paymentCalendarReminder');
+
+const router = express.Router();
+const prisma = new PrismaClient();
+
+// Barcha endpointlar faqat owner uchun
+router.use(authenticate, authorize('owner'));
+
+function parseMonthKey(raw) {
+  if (typeof raw === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(raw.trim())) {
+    const [y, m] = raw.trim().split('-').map(Number);
+    return { year: y, month: m, monthKey: raw.trim() };
+  }
+  const now = reminderCron.getTashkentNow();
+  return { year: now.year, month: now.month, monthKey: now.monthKey };
+}
+
+// GET /api/payment-calendar?month=YYYY-MM
+router.get('/', async (req, res) => {
+  try {
+    const companyId = req.user.companyId;
+    const { year, month, monthKey } = parseMonthKey(req.query.month);
+    const today = reminderCron.getTashkentNow();
+    const totalDays = reminderCron.daysInMonth(year, month);
+
+    const [payments, branches, setting] = await Promise.all([
+      prisma.recurringPayment.findMany({
+        where: { companyId, isActive: true },
+        orderBy: [{ dayOfMonth: 'asc' }, { id: 'asc' }],
+      }),
+      prisma.branch.findMany({
+        where: { companyId, isActive: true },
+        select: { id: true, name: true },
+        orderBy: { name: 'asc' },
+      }),
+      prisma.paymentReminderSetting.findUnique({
+        where: { companyId },
+      }),
+    ]);
+
+    const paymentIds = payments.map((p) => p.id);
+    const records = paymentIds.length
+      ? await prisma.recurringPaymentRecord.findMany({
+          where: { paymentId: { in: paymentIds }, monthKey },
+        })
+      : [];
+
+    const recordMap = new Map(records.map((r) => [r.paymentId, r]));
+    const branchMap = new Map(branches.map((b) => [b.id, b.name]));
+
+    let paidCount = 0;
+    let unpaidCount = 0;
+    let overdueCount = 0;
+    let totalUzs = 0;
+    let paidUzs = 0;
+    let totalUsd = 0;
+    let paidUsd = 0;
+
+    const items = payments.map((p) => {
+      const rec = recordMap.get(p.id);
+      const effectiveDay = reminderCron.getEffectiveDay(year, month, p.dayOfMonth);
+      const dueDate = `${year}-${String(month).padStart(2, '0')}-${String(effectiveDay).padStart(2, '0')}`;
+      const daysLeft = reminderCron.diffDaysUtc(year, month, effectiveDay, today.year, today.month, today.day);
+      const isPaid = Boolean(rec?.isPaid);
+
+      let status = 'upcoming';
+      if (isPaid) status = 'paid';
+      else if (daysLeft < 0) status = 'overdue';
+      else if (daysLeft === 0) status = 'today';
+      else if (daysLeft <= 3) status = 'soon';
+
+      if (isPaid) paidCount++;
+      else {
+        unpaidCount++;
+        if (daysLeft < 0) overdueCount++;
+      }
+
+      const amt = Number(p.amount) || 0;
+      if (p.currency === 'USD') {
+        totalUsd += amt;
+        if (isPaid) paidUsd += amt;
+      } else {
+        totalUzs += amt;
+        if (isPaid) paidUzs += amt;
+      }
+
+      return {
+        id: p.id,
+        title: p.title,
+        amount: amt,
+        currency: p.currency || 'UZS',
+        dayOfMonth: p.dayOfMonth,
+        effectiveDay,
+        dueDate,
+        daysLeft,
+        branchId: p.branchId,
+        branchName: p.branchId ? branchMap.get(p.branchId) || '' : '',
+        category: p.category || '',
+        notes: p.notes || '',
+        isPaid,
+        paidAt: rec?.paidAt || null,
+        paidAmount: rec?.paidAmount ?? null,
+        status,
+        reminded3dAt: rec?.reminded3dAt || null,
+        reminded1dAt: rec?.reminded1dAt || null,
+        reminded0dAt: rec?.reminded0dAt || null,
+        lastOverdueRemindedDate: rec?.lastOverdueRemindedDate || null,
+      };
+    });
+
+    res.json({
+      success: true,
+      data: {
+        monthKey,
+        year,
+        month,
+        daysInMonth: totalDays,
+        today: today.dateStr,
+        branches,
+        items,
+        summary: {
+          totalCount: items.length,
+          paidCount,
+          unpaidCount,
+          overdueCount,
+          totalUzs,
+          paidUzs,
+          unpaidUzs: totalUzs - paidUzs,
+          totalUsd,
+          paidUsd,
+          unpaidUsd: totalUsd - paidUsd,
+        },
+        settings: {
+          enabled: setting ? setting.enabled : true,
+          telegramEnabled: setting ? setting.telegramEnabled : true,
+          telegramBotToken: setting?.telegramBotToken || '',
+          telegramChatId: setting?.telegramChatId || '',
+          hasEnvTelegram: Boolean(
+            (process.env.PAYMENT_REMINDER_BOT_TOKEN || process.env.MARKETING_REPORT_BOT_TOKEN) &&
+            process.env.PAYMENT_REMINDER_CHAT_ID
+          ),
+          smsEnabled: setting ? setting.smsEnabled : false,
+          smsPhone: setting?.smsPhone || '',
+          remindTime: setting?.remindTime || '09:00',
+        },
+      },
+    });
+  } catch (err) {
+    console.error('[PAYMENT-CALENDAR] GET error:', err);
+    res.status(500).json({ success: false, message: "To'lov kalendarini yuklashda xatolik." });
+  }
+});
+
+// POST /api/payment-calendar
+router.post('/', async (req, res) => {
+  try {
+    const companyId = req.user.companyId;
+    const { title, amount, currency, dayOfMonth, branchId, category, notes } = req.body || {};
+
+    const cleanTitle = String(title || '').trim();
+    if (!cleanTitle) {
+      return res.status(400).json({ success: false, message: "To'lov nomini kiriting." });
+    }
+
+    const dayNum = parseInt(dayOfMonth, 10);
+    if (!Number.isInteger(dayNum) || dayNum < 1 || dayNum > 31) {
+      return res.status(400).json({ success: false, message: "Oyning kunini 1 dan 31 gacha kiriting." });
+    }
+
+    const parsedAmount = Number(amount) || 0;
+    if (parsedAmount < 0) {
+      return res.status(400).json({ success: false, message: "Summa manfiy bo'lishi mumkin emas." });
+    }
+
+    const validCurrency = currency === 'USD' ? 'USD' : 'UZS';
+    const parsedBranchId = branchId ? parseInt(branchId, 10) : null;
+
+    const created = await prisma.recurringPayment.create({
+      data: {
+        companyId,
+        branchId: Number.isInteger(parsedBranchId) ? parsedBranchId : null,
+        title: cleanTitle,
+        amount: parsedAmount,
+        currency: validCurrency,
+        dayOfMonth: dayNum,
+        category: category ? String(category).trim() : null,
+        notes: notes ? String(notes).trim() : null,
+        isActive: true,
+        createdById: req.user.id,
+      },
+    });
+
+    res.status(201).json({ success: true, data: created });
+  } catch (err) {
+    console.error('[PAYMENT-CALENDAR] POST error:', err);
+    res.status(500).json({ success: false, message: "To'lovni saqlashda xatolik." });
+  }
+});
+
+// PUT /api/payment-calendar/settings
+router.put('/settings', async (req, res) => {
+  try {
+    const companyId = req.user.companyId;
+    const {
+      enabled,
+      telegramEnabled,
+      telegramBotToken,
+      telegramChatId,
+      smsEnabled,
+      smsPhone,
+      remindTime,
+    } = req.body || {};
+
+    const cleanTime =
+      typeof remindTime === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(remindTime.trim())
+        ? remindTime.trim()
+        : '09:00';
+
+    const saved = await prisma.paymentReminderSetting.upsert({
+      where: { companyId },
+      create: {
+        companyId,
+        enabled: enabled !== undefined ? Boolean(enabled) : true,
+        telegramEnabled: telegramEnabled !== undefined ? Boolean(telegramEnabled) : true,
+        telegramBotToken: telegramBotToken ? String(telegramBotToken).trim() : null,
+        telegramChatId: telegramChatId ? String(telegramChatId).trim() : null,
+        smsEnabled: smsEnabled !== undefined ? Boolean(smsEnabled) : false,
+        smsPhone: smsPhone ? String(smsPhone).trim() : null,
+        remindTime: cleanTime,
+      },
+      update: {
+        enabled: enabled !== undefined ? Boolean(enabled) : true,
+        telegramEnabled: telegramEnabled !== undefined ? Boolean(telegramEnabled) : true,
+        telegramBotToken: telegramBotToken !== undefined ? (String(telegramBotToken).trim() || null) : undefined,
+        telegramChatId: telegramChatId !== undefined ? (String(telegramChatId).trim() || null) : undefined,
+        smsEnabled: smsEnabled !== undefined ? Boolean(smsEnabled) : false,
+        smsPhone: smsPhone !== undefined ? (String(smsPhone).trim() || null) : undefined,
+        remindTime: cleanTime,
+      },
+    });
+
+    res.json({ success: true, data: saved });
+  } catch (err) {
+    console.error('[PAYMENT-CALENDAR] settings error:', err);
+    res.status(500).json({ success: false, message: 'Sozlamalarni saqlashda xatolik.' });
+  }
+});
+
+// POST /api/payment-calendar/test-reminder
+router.post('/test-reminder', async (req, res) => {
+  try {
+    const result = await reminderCron.sendTestReminder(req.user.companyId);
+    const anyOk = result.telegram.ok || result.sms.ok;
+    res.json({
+      success: anyOk,
+      data: result,
+      message: anyOk
+        ? 'Test xabar muvaffaqiyatli yuborildi!'
+        : result.telegram.error || result.sms.error || 'Hech qaysi kanal yoqilmagan yoki sozlanmagan.',
+    });
+  } catch (err) {
+    console.error('[PAYMENT-CALENDAR] test-reminder error:', err);
+    res.status(500).json({ success: false, message: err.message || 'Test xabar yuborishda xatolik.' });
+  }
+});
+
+// POST /api/payment-calendar/send-now
+router.post('/send-now', async (req, res) => {
+  try {
+    const result = await reminderCron.runPaymentReminders({
+      companyId: req.user.companyId,
+      force: true,
+    });
+    res.json({ success: true, data: result });
+  } catch (err) {
+    console.error('[PAYMENT-CALENDAR] send-now error:', err);
+    res.status(500).json({ success: false, message: err.message || 'Eslatma yuborishda xatolik.' });
+  }
+});
+
+// PUT /api/payment-calendar/:id
+router.put('/:id', async (req, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    const companyId = req.user.companyId;
+    const existing = await prisma.recurringPayment.findFirst({
+      where: { id, companyId },
+    });
+    if (!existing) {
+      return res.status(404).json({ success: false, message: "To'lov topilmadi." });
+    }
+
+    const { title, amount, currency, dayOfMonth, branchId, category, notes } = req.body || {};
+    const cleanTitle = title !== undefined ? String(title).trim() : existing.title;
+    if (!cleanTitle) {
+      return res.status(400).json({ success: false, message: "To'lov nomini kiriting." });
+    }
+
+    const dayNum = dayOfMonth !== undefined ? parseInt(dayOfMonth, 10) : existing.dayOfMonth;
+    if (!Number.isInteger(dayNum) || dayNum < 1 || dayNum > 31) {
+      return res.status(400).json({ success: false, message: "Oyning kunini 1 dan 31 gacha kiriting." });
+    }
+
+    const parsedAmount = amount !== undefined ? Number(amount) || 0 : existing.amount;
+    if (parsedAmount < 0) {
+      return res.status(400).json({ success: false, message: "Summa manfiy bo'lishi mumkin emas." });
+    }
+
+    const validCurrency = currency !== undefined ? (currency === 'USD' ? 'USD' : 'UZS') : existing.currency;
+    const parsedBranchId = branchId !== undefined ? (branchId ? parseInt(branchId, 10) : null) : existing.branchId;
+
+    const updated = await prisma.recurringPayment.update({
+      where: { id },
+      data: {
+        title: cleanTitle,
+        amount: parsedAmount,
+        currency: validCurrency,
+        dayOfMonth: dayNum,
+        branchId: Number.isInteger(parsedBranchId) ? parsedBranchId : null,
+        category: category !== undefined ? (String(category).trim() || null) : existing.category,
+        notes: notes !== undefined ? (String(notes).trim() || null) : existing.notes,
+      },
+    });
+
+    res.json({ success: true, data: updated });
+  } catch (err) {
+    console.error('[PAYMENT-CALENDAR] PUT error:', err);
+    res.status(500).json({ success: false, message: "To'lovni yangilashda xatolik." });
+  }
+});
+
+// DELETE /api/payment-calendar/:id
+router.delete('/:id', async (req, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    const companyId = req.user.companyId;
+    const existing = await prisma.recurringPayment.findFirst({
+      where: { id, companyId },
+    });
+    if (!existing) {
+      return res.status(404).json({ success: false, message: "To'lov topilmadi." });
+    }
+
+    await prisma.recurringPayment.delete({ where: { id } });
+    res.json({ success: true });
+  } catch (err) {
+    console.error('[PAYMENT-CALENDAR] DELETE error:', err);
+    res.status(500).json({ success: false, message: "To'lovni o'chirishda xatolik." });
+  }
+});
+
+// POST /api/payment-calendar/:id/toggle-paid
+router.post('/:id/toggle-paid', async (req, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    const companyId = req.user.companyId;
+    const existing = await prisma.recurringPayment.findFirst({
+      where: { id, companyId },
+    });
+    if (!existing) {
+      return res.status(404).json({ success: false, message: "To'lov topilmadi." });
+    }
+
+    const { monthKey } = parseMonthKey(req.body?.monthKey);
+    const isPaid = Boolean(req.body?.isPaid);
+    const paidAmount =
+      req.body?.paidAmount !== undefined && req.body?.paidAmount !== ''
+        ? Number(req.body.paidAmount) || 0
+        : existing.amount;
+
+    const record = await prisma.recurringPaymentRecord.upsert({
+      where: {
+        paymentId_monthKey: {
+          paymentId: id,
+          monthKey,
+        },
+      },
+      create: {
+        paymentId: id,
+        monthKey,
+        isPaid,
+        paidAt: isPaid ? new Date() : null,
+        paidAmount: isPaid ? paidAmount : null,
+        paidById: isPaid ? req.user.id : null,
+      },
+      update: {
+        isPaid,
+        paidAt: isPaid ? new Date() : null,
+        paidAmount: isPaid ? paidAmount : null,
+        paidById: isPaid ? req.user.id : null,
+      },
+    });
+
+    res.json({ success: true, data: record });
+  } catch (err) {
+    console.error('[PAYMENT-CALENDAR] toggle-paid error:', err);
+    res.status(500).json({ success: false, message: "To'lov holatini o'zgartirishda xatolik." });
+  }
+});
+
+module.exports = router;
+

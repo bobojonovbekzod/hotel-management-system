@@ -129,6 +129,7 @@ app.use('/api/instagram', require('./routes/instagramWebhook'));
 app.use('/api/receipts', require('./routes/receipts'));
 app.use('/api/ai-voice', require('./routes/aiVoice'));
 app.use('/api/finance', require('./routes/finance'));
+app.use('/api/payment-calendar', require('./routes/paymentCalendar'));
 
 const RECORDINGS_CACHE_DIR = path.join(__dirname, '../recordings_cache');
 if (!fs.existsSync(RECORDINGS_CACHE_DIR)) {
@@ -326,4 +327,5 @@ server.listen(PORT, '0.0.0.0', async () => {
   require('./cron/marketingReport')();
   require('./cron/metaLeadsSync')(io);
   require('./cron/staffBirthdaySms')();
+  require('./cron/paymentCalendarReminder')();
 });

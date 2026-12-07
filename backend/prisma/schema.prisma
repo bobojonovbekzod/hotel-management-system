@@ -893,3 +893,64 @@ model InvestorProfitStatus {
   @@unique([companyId, branchKey, monthKey])
   @@map("investor_profit_statuses")
 }
+
+// To'lov kalendari: har oyda takrorlanadigan majburiy to'lovlar (faqat owner)
+model RecurringPayment {
+  id          Int      @id @default(autoincrement())
+  companyId   Int
+  branchId    Int?
+  title       String
+  amount      Float    @default(0)
+  currency    String   @default("UZS") // UZS | USD
+  dayOfMonth  Int      // 1..31
+  category    String?
+  notes       String?
+  isActive    Boolean  @default(true)
+  createdById Int?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  records     RecurringPaymentRecord[]
+
+  @@index([companyId, isActive])
+  @@map("recurring_payments")
+}
+
+// To'lov kalendari: har bir oy uchun to'langanlik holati va yuborilgan eslatmalar
+model RecurringPaymentRecord {
+  id                      Int       @id @default(autoincrement())
+  paymentId               Int
+  monthKey                String    // "YYYY-MM"
+  isPaid                  Boolean   @default(false)
+  paidAt                  DateTime?
+  paidAmount              Float?
+  paidById                Int?
+  reminded3dAt            DateTime?
+  reminded1dAt            DateTime?
+  reminded0dAt            DateTime?
+  lastOverdueRemindedDate String?   // "YYYY-MM-DD"
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+
+  payment RecurringPayment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+
+  @@unique([paymentId, monthKey])
+  @@index([monthKey, isPaid])
+  @@map("recurring_payment_records")
+}
+
+// To'lov kalendari: Telegram bot va SMS eslatma sozlamalari (kompaniya bo'yicha)
+model PaymentReminderSetting {
+  id               Int      @id @default(autoincrement())
+  companyId        Int      @unique
+  enabled          Boolean  @default(true)
+  telegramEnabled  Boolean  @default(true)
+  telegramBotToken String?
+  telegramChatId   String?
+  smsEnabled       Boolean  @default(false)
+  smsPhone         String?
+  remindTime       String   @default("09:00")
+  updatedAt        DateTime @updatedAt
+
+  @@map("payment_reminder_settings")
+}
