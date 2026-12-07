@@ -22,6 +22,7 @@ const MONTHS_UZ = [
 ];
 
 const WEEKDAYS_UZ = ['Du', 'Se', 'Ch', 'Pa', 'Ju', 'Sh', 'Ya'];
+const MAX_CELL_ITEMS = 2;
 
 const CATEGORY_PRESETS = ['Ijara', 'Kommunal', 'Soliq', 'Kredit', 'Internet / Aloqa', 'Boshqa'];
 
@@ -88,6 +89,7 @@ export default function PaymentCalendarPage() {
   // Add/Edit modal
   const [showFormModal, setShowFormModal] = useState(false);
   const [editingItem, setEditingItem] = useState(null);
+  const [selectedDayNum, setSelectedDayNum] = useState(null); // Kun katagi bosilganda barcha to'lovlar modali
   const [savingForm, setSavingForm] = useState(false);
   const [form, setForm] = useState({
     title: '',
@@ -161,6 +163,11 @@ export default function PaymentCalendarPage() {
     if (filterStatus === 'unpaid') return list.filter((i) => !i.isPaid);
     return list;
   }, [data, filterStatus]);
+
+  const selectedDayItems = useMemo(() => {
+    if (!selectedDayNum) return [];
+    return (data?.items || []).filter((i) => i.effectiveDay === selectedDayNum);
+  }, [data, selectedDayNum]);
 
   const openAddModal = (presetDay = 1) => {
     setEditingItem(null);
@@ -412,7 +419,7 @@ export default function PaymentCalendarPage() {
                   </div>
 
                   <div className="space-y-1 flex-1">
-                    {cell.items.map((item) => {
+                    {cell.items.slice(0, MAX_CELL_ITEMS).map((item) => {
                       const meta = getStatusMeta(item);
                       return (
                         <button
@@ -428,6 +435,15 @@ export default function PaymentCalendarPage() {
                         </button>
                       );
                     })}
+                    {cell.items.length > MAX_CELL_ITEMS && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedDayNum(cell.day)}
+                        className="w-full text-left px-1.5 py-0.5 text-[11px] font-medium text-teal-700 hover:bg-teal-50 rounded transition-colors"
+                      >
+                        + yana {cell.items.length - MAX_CELL_ITEMS} ta
+                      </button>
+                    )}
                   </div>
                 </div>
               );
@@ -715,6 +731,95 @@ export default function PaymentCalendarPage() {
                   </button>
                 </div>
               </form>
+            </div>
+          </div>
+        </ModalPortal>
+      )}
+
+      {/* Day Payments Modal (when a day has many payments) */}
+      {selectedDayNum !== null && (
+        <ModalPortal>
+          <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl border border-slate-200 w-full max-w-lg shadow-xl">
+              <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+                <h3 className="font-semibold text-slate-900">
+                  {selectedDayNum}-{MONTHS_UZ[monthNum - 1]} to'lovlari ({selectedDayItems.length} ta)
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setSelectedDayNum(null)}
+                  className="p-1 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="p-4 max-h-[60vh] overflow-y-auto divide-y divide-slate-100">
+                {selectedDayItems.map((item) => {
+                  const meta = getStatusMeta(item);
+                  const busy = togglingId === item.id;
+                  return (
+                    <div key={item.id} className="py-2.5 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className={`text-sm font-medium truncate ${item.isPaid ? 'text-slate-400 line-through' : 'text-slate-900'}`}>
+                          {item.title}
+                        </div>
+                        <div className="text-xs text-slate-500 flex items-center gap-2 mt-0.5">
+                          <span className="font-semibold text-slate-700">{formatMoney(item.amount, item.currency)}</span>
+                          <span className={`px-1.5 py-0.5 rounded border text-[11px] ${meta.badgeClass}`}>{meta.label}</span>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleTogglePaid(item)}
+                          disabled={busy}
+                          className={`px-2.5 py-1.5 text-xs font-medium rounded-lg inline-flex items-center gap-1 ${
+                            item.isPaid
+                              ? 'border border-slate-200 text-slate-600 hover:bg-slate-100'
+                              : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                          }`}
+                        >
+                          {item.isPaid ? <RotateCcw size={13} /> : <Check size={13} />}
+                          {item.isPaid ? 'Bekor' : "To'ladim"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedDayNum(null);
+                            openEditModal(item);
+                          }}
+                          className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
+                          title="Tahrirlash"
+                        >
+                          <Pencil size={14} />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="px-5 py-3 border-t border-slate-200 flex justify-between items-center bg-slate-50 rounded-b-2xl">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const day = selectedDayNum;
+                    setSelectedDayNum(null);
+                    openAddModal(day);
+                  }}
+                  className="text-xs font-semibold text-teal-700 hover:underline inline-flex items-center gap-1"
+                >
+                  <Plus size={14} /> Shu kunga to'lov qo'shish
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedDayNum(null)}
+                  className="btn-secondary text-xs py-1.5 px-3"
+                >
+                  Yopish
+                </button>
+              </div>
             </div>
           </div>
         </ModalPortal>
