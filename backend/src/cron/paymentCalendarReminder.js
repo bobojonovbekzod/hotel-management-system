@@ -193,11 +193,7 @@ async function runPaymentReminders({ companyId = null, force = false } = {}) {
       continue;
     }
 
-    const remindTime = (setting?.remindTime || '09:00').trim();
-    if (!force && today.timeStr < remindTime) {
-      continue;
-    }
-
+    const defaultRemindTime = (setting?.remindTime || '09:00').trim();
     const channels = await resolveChannels(setting, compId);
     const canTelegram = channels.telegramEnabled && Boolean(channels.botToken && channels.chatId);
     const canSms = channels.smsEnabled && Boolean(channels.smsPhone);
@@ -233,6 +229,9 @@ async function runPaymentReminders({ companyId = null, force = false } = {}) {
     ];
 
     for (const payment of payments) {
+      const pRemindTime = (payment.remindTime || defaultRemindTime).trim();
+      if (!force && today.timeStr < pRemindTime) continue;
+
       for (const mInfo of monthsToCheck) {
         const rec = recordMap.get(`${payment.id}_${mInfo.monthKey}`);
         if (rec?.isPaid) continue;

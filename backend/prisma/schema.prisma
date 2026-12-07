@@ -903,6 +903,7 @@ model RecurringPayment {
   amount      Float    @default(0)
   currency    String   @default("UZS") // UZS | USD
   dayOfMonth  Int      // 1..31
+  remindTime  String   @default("09:00") // HH:MM (Toshkent)
   category    String?
   notes       String?
   isActive    Boolean  @default(true)

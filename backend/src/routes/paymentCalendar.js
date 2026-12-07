@@ -93,6 +93,7 @@ router.get('/', async (req, res) => {
         amount: amt,
         currency: p.currency || 'UZS',
         dayOfMonth: p.dayOfMonth,
+        remindTime: p.remindTime || '09:00',
         effectiveDay,
         dueDate,
         daysLeft,
@@ -158,7 +159,12 @@ router.get('/', async (req, res) => {
 router.post('/', async (req, res) => {
   try {
     const companyId = req.user.companyId;
-    const { title, amount, currency, dayOfMonth, branchId, category, notes } = req.body || {};
+    const { title, amount, currency, dayOfMonth, remindTime, branchId, category, notes } = req.body || {};
+
+    const cleanTime =
+      typeof remindTime === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(remindTime.trim())
+        ? remindTime.trim()
+        : '09:00';
 
     const cleanTitle = String(title || '').trim();
     if (!cleanTitle) {
@@ -186,6 +192,7 @@ router.post('/', async (req, res) => {
         amount: parsedAmount,
         currency: validCurrency,
         dayOfMonth: dayNum,
+        remindTime: cleanTime,
         category: category ? String(category).trim() : null,
         notes: notes ? String(notes).trim() : null,
         isActive: true,
@@ -293,7 +300,7 @@ router.put('/:id', async (req, res) => {
       return res.status(404).json({ success: false, message: "To'lov topilmadi." });
     }
 
-    const { title, amount, currency, dayOfMonth, branchId, category, notes } = req.body || {};
+    const { title, amount, currency, dayOfMonth, remindTime, branchId, category, notes } = req.body || {};
     const cleanTitle = title !== undefined ? String(title).trim() : existing.title;
     if (!cleanTitle) {
       return res.status(400).json({ success: false, message: "To'lov nomini kiriting." });
@@ -311,6 +318,10 @@ router.put('/:id', async (req, res) => {
 
     const validCurrency = currency !== undefined ? (currency === 'USD' ? 'USD' : 'UZS') : existing.currency;
     const parsedBranchId = branchId !== undefined ? (branchId ? parseInt(branchId, 10) : null) : existing.branchId;
+    const cleanTime =
+      remindTime !== undefined
+        ? (typeof remindTime === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(remindTime.trim()) ? remindTime.trim() : '09:00')
+        : (existing.remindTime || '09:00');
 
     const updated = await prisma.recurringPayment.update({
       where: { id },
@@ -319,6 +330,7 @@ router.put('/:id', async (req, res) => {
         amount: parsedAmount,
         currency: validCurrency,
         dayOfMonth: dayNum,
+        remindTime: cleanTime,
         branchId: Number.isInteger(parsedBranchId) ? parsedBranchId : null,
         category: category !== undefined ? (String(category).trim() || null) : existing.category,
         notes: notes !== undefined ? (String(notes).trim() || null) : existing.notes,

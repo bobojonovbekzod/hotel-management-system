@@ -94,6 +94,7 @@ export default function PaymentCalendarPage() {
     amount: '',
     currency: 'UZS',
     dayOfMonth: '1',
+    remindTime: '09:00',
     branchId: '',
     category: '',
     notes: '',
@@ -168,6 +169,7 @@ export default function PaymentCalendarPage() {
       amount: '',
       currency: 'UZS',
       dayOfMonth: String(presetDay),
+      remindTime: '09:00',
       branchId: '',
       category: '',
       notes: '',
@@ -182,6 +184,7 @@ export default function PaymentCalendarPage() {
       amount: item.amount ? formatNumberInput(item.amount) : '',
       currency: item.currency || 'UZS',
       dayOfMonth: String(item.dayOfMonth || 1),
+      remindTime: item.remindTime || '09:00',
       branchId: item.branchId ? String(item.branchId) : '',
       category: item.category || '',
       notes: item.notes || '',
@@ -208,6 +211,7 @@ export default function PaymentCalendarPage() {
         amount: Number(parseNumberInput(form.amount)) || 0,
         currency: form.currency,
         dayOfMonth: dayNum,
+        remindTime: form.remindTime || '09:00',
         branchId: form.branchId ? parseInt(form.branchId, 10) : null,
         category: form.category.trim() || null,
         notes: form.notes.trim() || null,
@@ -275,9 +279,6 @@ export default function PaymentCalendarPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-slate-900">To'lov kalendari</h1>
-          <p className="text-sm text-slate-500">
-            Har oylik majburiy to'lovlar — eslatmalar har kuni 09:00 da avtomatik yuboriladi
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -643,20 +644,30 @@ export default function PaymentCalendarPage() {
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">Filial (ixtiyoriy)</label>
-                    <select
-                      value={form.branchId}
-                      onChange={(e) => setForm({ ...form, branchId: e.target.value })}
-                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:border-teal-500 bg-white"
-                    >
-                      <option value="">Umumiy</option>
-                      {(data?.branches || []).map((b) => (
-                        <option key={b.id} value={b.id}>
-                          {b.name}
-                        </option>
-                      ))}
-                    </select>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">Eslatma vaqti</label>
+                    <input
+                      type="time"
+                      value={form.remindTime}
+                      onChange={(e) => setForm({ ...form, remindTime: e.target.value })}
+                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:border-teal-500"
+                    />
                   </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Filial (ixtiyoriy)</label>
+                  <select
+                    value={form.branchId}
+                    onChange={(e) => setForm({ ...form, branchId: e.target.value })}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:border-teal-500 bg-white"
+                  >
+                    <option value="">Umumiy</option>
+                    {(data?.branches || []).map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name}
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
                 <div>
