@@ -9,8 +9,6 @@ import {
   RotateCcw,
   Pencil,
   Trash2,
-  Bell,
-  Send,
   X,
   Loader2,
   CalendarDays,
@@ -101,37 +99,12 @@ export default function PaymentCalendarPage() {
     notes: '',
   });
 
-  // Reminder settings modal
-  const [showSettingsModal, setShowSettingsModal] = useState(false);
-  const [savingSettings, setSavingSettings] = useState(false);
-  const [testingReminder, setTestingReminder] = useState(false);
-  const [settingsForm, setSettingsForm] = useState({
-    enabled: true,
-    telegramEnabled: true,
-    telegramBotToken: '',
-    telegramChatId: '',
-    smsEnabled: false,
-    smsPhone: '',
-    remindTime: '09:00',
-  });
-
   const fetchCalendar = async (targetMonth = monthKey) => {
     setLoading(true);
     try {
       const res = await api.get('/payment-calendar', { params: { month: targetMonth } });
       if (res.data?.success) {
         setData(res.data.data);
-        if (res.data.data.settings) {
-          setSettingsForm({
-            enabled: res.data.data.settings.enabled,
-            telegramEnabled: res.data.data.settings.telegramEnabled,
-            telegramBotToken: res.data.data.settings.telegramBotToken || '',
-            telegramChatId: res.data.data.settings.telegramChatId || '',
-            smsEnabled: res.data.data.settings.smsEnabled,
-            smsPhone: res.data.data.settings.smsPhone || '',
-            remindTime: res.data.data.settings.remindTime || '09:00',
-          });
-        }
       }
     } catch (err) {
       toast.error(err.response?.data?.message || "To'lov kalendarini yuklashda xatolik");
@@ -283,39 +256,6 @@ export default function PaymentCalendarPage() {
     }
   };
 
-  const handleSaveSettings = async (e) => {
-    e.preventDefault();
-    setSavingSettings(true);
-    try {
-      await api.put('/payment-calendar/settings', settingsForm);
-      toast.success('Eslatma sozlamalari saqlandi');
-      setShowSettingsModal(false);
-      fetchCalendar(monthKey);
-    } catch (err) {
-      toast.error(err.response?.data?.message || 'Sozlamalarni saqlashda xatolik');
-    } finally {
-      setSavingSettings(false);
-    }
-  };
-
-  const handleTestReminder = async () => {
-    setTestingReminder(true);
-    try {
-      // Avval joriy formani saqlab, keyin test yuboramiz
-      await api.put('/payment-calendar/settings', settingsForm);
-      const res = await api.post('/payment-calendar/test-reminder');
-      if (res.data?.success) {
-        toast.success(res.data.message || 'Test xabar yuborildi!');
-      } else {
-        toast.error(res.data?.message || 'Test xabar yuborilmadi');
-      }
-    } catch (err) {
-      toast.error(err.response?.data?.message || 'Test xabar yuborishda xatolik');
-    } finally {
-      setTestingReminder(false);
-    }
-  };
-
   const summary = data?.summary || {
     totalCount: 0,
     paidCount: 0,
@@ -336,7 +276,7 @@ export default function PaymentCalendarPage() {
         <div>
           <h1 className="text-xl font-bold text-slate-900">To'lov kalendari</h1>
           <p className="text-sm text-slate-500">
-            Har oylik majburiy to'lovlar va avtomatik eslatmalar (3 kun, 1 kun, to'lov kuni)
+            Har oylik majburiy to'lovlar — eslatmalar har kuni 09:00 da avtomatik yuboriladi
           </p>
         </div>
 
@@ -373,15 +313,6 @@ export default function PaymentCalendarPage() {
               Bugun
             </button>
           )}
-
-          <button
-            type="button"
-            onClick={() => setShowSettingsModal(true)}
-            className="px-3 py-2 text-sm font-medium bg-white border border-slate-200 rounded-xl text-slate-700 hover:bg-slate-50 flex items-center gap-1.5"
-          >
-            <Bell size={16} />
-            <span>Eslatma</span>
-          </button>
 
           <button
             type="button"
@@ -771,142 +702,6 @@ export default function PaymentCalendarPage() {
                     {savingForm && <Loader2 size={15} className="animate-spin" />}
                     Saqlash
                   </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        </ModalPortal>
-      )}
-
-      {/* Reminder Settings Modal */}
-      {showSettingsModal && (
-        <ModalPortal>
-          <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl border border-slate-200 w-full max-w-md shadow-xl">
-              <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-                <h3 className="font-semibold text-slate-900">Eslatma sozlamalari</h3>
-                <button
-                  type="button"
-                  onClick={() => setShowSettingsModal(false)}
-                  className="p-1 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                >
-                  <X size={18} />
-                </button>
-              </div>
-
-              <form onSubmit={handleSaveSettings} className="p-5 space-y-4">
-                <p className="text-xs text-slate-500">
-                  To'lanmagan har bir to'lov uchun 3 kun qolganda, 1 kun qolganda, to'lov kuni va muddati o'tsa har kuni xabar boradi ("To'ladim" bosilmaguncha).
-                </p>
-
-                <div className="flex items-center justify-between py-2 border-b border-slate-100">
-                  <span className="text-sm font-medium text-slate-800">Avtomatik eslatmalar</span>
-                  <input
-                    type="checkbox"
-                    checked={settingsForm.enabled}
-                    onChange={(e) => setSettingsForm({ ...settingsForm, enabled: e.target.checked })}
-                    className="w-4 h-4 accent-teal-600"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Eslatma yuborish vaqti (Toshkent)
-                  </label>
-                  <input
-                    type="time"
-                    value={settingsForm.remindTime}
-                    onChange={(e) => setSettingsForm({ ...settingsForm, remindTime: e.target.value })}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:border-teal-500"
-                  />
-                </div>
-
-                {/* Telegram section */}
-                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
-                  <label className="flex items-center justify-between cursor-pointer">
-                    <span className="text-sm font-medium text-slate-800">Telegram bot orqali</span>
-                    <input
-                      type="checkbox"
-                      checked={settingsForm.telegramEnabled}
-                      onChange={(e) => setSettingsForm({ ...settingsForm, telegramEnabled: e.target.checked })}
-                      className="w-4 h-4 accent-teal-600"
-                    />
-                  </label>
-                  {settingsForm.telegramEnabled && (
-                    <>
-                      <div>
-                        <label className="block text-xs text-slate-600 mb-1">Bot Token (bo'sh qolsa .env dan oladi)</label>
-                        <input
-                          type="text"
-                          placeholder="123456:ABC-DEF..."
-                          value={settingsForm.telegramBotToken}
-                          onChange={(e) => setSettingsForm({ ...settingsForm, telegramBotToken: e.target.value })}
-                          className="w-full px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-teal-500"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs text-slate-600 mb-1">Telegram Chat ID (shaxsiy ID yoki guruh ID)</label>
-                        <input
-                          type="text"
-                          placeholder="Masalan: 123456789 yoki -100..."
-                          value={settingsForm.telegramChatId}
-                          onChange={(e) => setSettingsForm({ ...settingsForm, telegramChatId: e.target.value })}
-                          className="w-full px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-teal-500"
-                        />
-                      </div>
-                    </>
-                  )}
-                </div>
-
-                {/* SMS section */}
-                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
-                  <label className="flex items-center justify-between cursor-pointer">
-                    <span className="text-sm font-medium text-slate-800">SMS (Eskiz) orqali</span>
-                    <input
-                      type="checkbox"
-                      checked={settingsForm.smsEnabled}
-                      onChange={(e) => setSettingsForm({ ...settingsForm, smsEnabled: e.target.checked })}
-                      className="w-4 h-4 accent-teal-600"
-                    />
-                  </label>
-                  {settingsForm.smsEnabled && (
-                    <div>
-                      <label className="block text-xs text-slate-600 mb-1">Telefon raqam (+998...)</label>
-                      <input
-                        type="text"
-                        placeholder="+998901234567"
-                        value={settingsForm.smsPhone}
-                        onChange={(e) => setSettingsForm({ ...settingsForm, smsPhone: e.target.value })}
-                        className="w-full px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-teal-500"
-                      />
-                    </div>
-                  )}
-                </div>
-
-                <div className="flex items-center justify-between pt-2">
-                  <button
-                    type="button"
-                    onClick={handleTestReminder}
-                    disabled={testingReminder}
-                    className="px-3 py-2 text-xs font-medium rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5"
-                  >
-                    {testingReminder ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
-                    Test xabar yuborish
-                  </button>
-
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setShowSettingsModal(false)}
-                      className="btn-secondary text-sm py-2"
-                    >
-                      Yopish
-                    </button>
-                    <button type="submit" disabled={savingSettings} className="btn-primary text-sm py-2">
-                      {savingSettings && <Loader2 size={15} className="animate-spin" />}
-                      Saqlash
-                    </button>
-                  </div>
                 </div>
               </form>
             </div>
