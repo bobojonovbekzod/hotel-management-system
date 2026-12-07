@@ -1,4 +1,6 @@
 const cron = require('node-cron');
+const TelegramBotModule = require('node-telegram-bot-api');
+const TelegramBot = TelegramBotModule.default || TelegramBotModule;
 const { PrismaClient } = require('@prisma/client');
 const eskiz = require('../services/eskizService');
 
@@ -408,7 +410,79 @@ async function sendTestReminder(companyId) {
   return result;
 }
 
+function setupPaymentBot() {
+  const token = (process.env.PAYMENT_REMINDER_BOT_TOKEN || '').trim();
+  if (!token) return;
+
+  try {
+    const bot = new TelegramBot(token, { polling: true });
+    bot.on('polling_error', (err) => {
+      console.error('[PAYMENT-CALENDAR-BOT] polling:', err.message);
+    });
+
+    bot.onText(/\/start/, async (msg) => {
+      const chatId = String(msg.chat.id);
+      try {
+        if ((process.env.PAYMENT_REMINDER_CHAT_ID || '').trim()) {
+          await bot.sendMessage(chatId, "✅ Bot allaqachon sozlangan. Eslatmalar har kuni 09:00 da yuboriladi.");
+          return;
+        }
+
+        const company = await prisma.company.findFirst({
+          where: { isActive: true },
+          orderBy: { id: 'asc' },
+          select: { id: true },
+        });
+        const companyId = company?.id || 1;
+
+        const existing = await prisma.paymentReminderSetting.findUnique({
+          where: { companyId },
+        });
+
+        if (!existing?.telegramChatId) {
+          await prisma.paymentReminderSetting.upsert({
+            where: { companyId },
+            create: {
+              companyId,
+              enabled: true,
+              telegramEnabled: true,
+              telegramChatId: chatId,
+              remindTime: '09:00',
+            },
+            update: {
+              telegramEnabled: true,
+              telegramChatId: chatId,
+            },
+          });
+          await bot.sendMessage(
+            chatId,
+            "✅ To'lov kalendari eslatmalari ushbu chatga muvaffaqiyatli ulandi!\n\nHar kuni soat 09:00 da to'lov eslatmalari shu yerga keladi."
+          );
+          console.log(`[PAYMENT-CALENDAR-BOT] Owner chat ulandi: ${chatId} (companyId=${companyId})`);
+        } else if (existing.telegramChatId === chatId) {
+          await bot.sendMessage(
+            chatId,
+            "✅ Sizning chatingiz allaqachon ulangan! Har kuni soat 09:00 da eslatmalar keladi."
+          );
+        } else {
+          await bot.sendMessage(
+            chatId,
+            "⚠️ Bu bot allaqachon boshqa owner chatiga ulangan."
+          );
+        }
+      } catch (err) {
+        console.error('[PAYMENT-CALENDAR-BOT] /start xato:', err.message);
+      }
+    });
+
+    console.log("🤖 To'lov kalendari Telegram boti ishga tushdi (/start qabul qiladi)");
+  } catch (err) {
+    console.error('[PAYMENT-CALENDAR-BOT] ishga tushmadi:', err.message);
+  }
+}
+
 function initPaymentCalendarReminder() {
+  setupPaymentBot();
   // Har 15 daqiqada tekshiradi; har kompaniyaning remindTime vaqti yetganda bir marta yuboradi
   cron.schedule('*/15 * * * *', () => {
     runPaymentReminders().catch((err) =>
