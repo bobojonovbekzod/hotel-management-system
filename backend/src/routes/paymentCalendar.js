@@ -114,20 +114,27 @@ router.get('/', async (req, res) => {
       }
 
       const amt = Number(p.amount) || 0;
+      const rate = Number(rec?.usdRate) || 0;
       if (p.currency === 'USD') {
         totalUsd += amt;
       } else {
         totalUzs += amt;
       }
 
-      if (!isPaid && daysLeft < 0 && amt > 0) {
-        if (p.currency === 'USD') {
-          const sameCurPaid = (paidCashCurrency === 'USD' ? paidCash : 0) + (paidTransferCurrency === 'USD' ? paidTransfer : 0);
-          overdueUsd += Math.max(0, amt - sameCurPaid);
-        } else {
-          const sameCurPaid = (paidCashCurrency !== 'USD' ? paidCash : 0) + (paidTransferCurrency !== 'USD' ? paidTransfer : 0);
-          overdueUzs += Math.max(0, amt - sameCurPaid);
-        }
+      let paidInItemCurrency = 0;
+      if (p.currency === 'USD') {
+        if (paidCash > 0) paidInItemCurrency += paidCashCurrency === 'USD' ? paidCash : (rate > 0 ? paidCash / rate : 0);
+        if (paidTransfer > 0) paidInItemCurrency += paidTransferCurrency === 'USD' ? paidTransfer : (rate > 0 ? paidTransfer / rate : 0);
+      } else {
+        if (paidCash > 0) paidInItemCurrency += paidCashCurrency !== 'USD' ? paidCash : (rate > 0 ? paidCash * rate : 0);
+        if (paidTransfer > 0) paidInItemCurrency += paidTransferCurrency !== 'USD' ? paidTransfer : (rate > 0 ? paidTransfer * rate : 0);
+      }
+
+      const remainingInItemCurrency = isPaid ? 0 : Math.max(0, amt - paidInItemCurrency);
+
+      if (!isPaid && daysLeft < 0 && remainingInItemCurrency > 0) {
+        if (p.currency === 'USD') overdueUsd += remainingInItemCurrency;
+        else overdueUzs += remainingInItemCurrency;
       }
 
       if (paidCash > 0 || paidTransfer > 0) {

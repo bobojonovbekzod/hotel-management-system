@@ -48,6 +48,51 @@ function formatMoney(amount, currency = 'UZS') {
   return currency === 'USD' ? `$${str}` : `${str} so'm`;
 }
 
+function getRemainingText(item) {
+  if (!item.isPartial || !(item.amount > 0)) return null;
+  const rate = Number(item.usdRate) || 0;
+  const cash = Number(item.paidCash) || 0;
+  const tr = Number(item.paidTransfer) || 0;
+  const cashCur = item.paidCashCurrency || item.currency || 'UZS';
+  const trCur = item.paidTransferCurrency || item.currency || 'UZS';
+
+  if (item.currency === 'USD') {
+    let paidInUsd = 0;
+    if (cash > 0) {
+      if (cashCur === 'USD') paidInUsd += cash;
+      else if (rate > 0) paidInUsd += cash / rate;
+      else return null;
+    }
+    if (tr > 0) {
+      if (trCur === 'USD') paidInUsd += tr;
+      else if (rate > 0) paidInUsd += tr / rate;
+      else return null;
+    }
+    const rem = Math.max(0, item.amount - paidInUsd);
+    if (rem <= 0) return null;
+    const isWhole = Math.abs(rem - Math.round(rem)) < 0.005;
+    const formatted = isWhole
+      ? Math.round(rem).toLocaleString('ru-RU')
+      : rem.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return `Qoldiq: $${formatted}`;
+  } else {
+    let paidInUzs = 0;
+    if (cash > 0) {
+      if (cashCur !== 'USD') paidInUzs += cash;
+      else if (rate > 0) paidInUzs += cash * rate;
+      else return null;
+    }
+    if (tr > 0) {
+      if (trCur !== 'USD') paidInUzs += tr;
+      else if (rate > 0) paidInUzs += tr * rate;
+      else return null;
+    }
+    const rem = Math.max(0, Math.round(item.amount - paidInUzs));
+    if (rem <= 0) return null;
+    return `Qoldiq: ${rem.toLocaleString('ru-RU')} so'm`;
+  }
+}
+
 function getStatusMeta(item) {
   if (item.isPaid) {
     return {
@@ -791,6 +836,14 @@ export default function PaymentCalendarPage() {
                           <span className={`inline-block px-2 py-0.5 text-xs font-medium rounded-md border ${meta.badgeClass}`}>
                             {meta.label}
                           </span>
+                          {(() => {
+                            const remText = getRemainingText(item);
+                            return remText ? (
+                              <div className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 mt-1">
+                                {remText}
+                              </div>
+                            ) : null;
+                          })()}
                         </td>
                         <td className="px-4 py-3 text-right whitespace-nowrap">
                           <div className="inline-flex items-center gap-1.5">
