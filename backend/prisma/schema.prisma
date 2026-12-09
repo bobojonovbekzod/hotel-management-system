@@ -940,6 +940,9 @@ model RecurringPaymentRecord {
   paymentId               Int
   monthKey                String    // "YYYY-MM"
   isPaid                  Boolean   @default(false)
+  paymentStatus           String    @default("unpaid") // unpaid | partial | paid
+  paidCash                Float     @default(0)
+  paidTransfer            Float     @default(0)
   paidAt                  DateTime?
   paidAmount              Float?
   paidById                Int?

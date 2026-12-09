@@ -113,7 +113,8 @@ function buildTelegramText(items, todayStr) {
     const branch = item.branchName ? ` · ${escHtml(item.branchName)}` : '';
     const amount = item.payment.amount > 0 ? ` — <b>${formatMoney(item.payment.amount, item.payment.currency)}</b>` : '';
     const extra = item.stage === 'overdue' ? ` (${Math.abs(item.diffDays)} kun kechikdi)` : ` (${item.dueDate})`;
-    let line = `• ${escHtml(item.payment.title)}${branch}${amount}${extra}`;
+    const partialTag = item.partialInfo ? ` [Qisman: ${item.partialInfo}]` : '';
+    let line = `• ${escHtml(item.payment.title)}${branch}${amount}${extra}${partialTag}`;
     const subParts = [];
     if (item.payment.payerCompany) subParts.push(`Firma: ${escHtml(item.payment.payerCompany)}`);
     if (item.payment.hasBankDetails) {
@@ -264,12 +265,20 @@ async function runPaymentReminders({ companyId = null, force = false } = {}) {
         }
 
         if (stage) {
+          let partialInfo = '';
+          if (rec?.paymentStatus === 'partial') {
+            const pParts = [];
+            if (rec.paidCash > 0) pParts.push(`Naqd ${formatMoney(rec.paidCash, payment.currency)}`);
+            if (rec.paidTransfer > 0) pParts.push(`Perech. ${formatMoney(rec.paidTransfer, payment.currency)}`);
+            partialInfo = pParts.join(', ') || "qisman to'langan";
+          }
           dueItems.push({
             payment,
             monthKey: mInfo.monthKey,
             dueDate,
             diffDays,
             stage,
+            partialInfo,
             branchName: payment.branchId ? branchMap.get(payment.branchId) || '' : '',
           });
         }

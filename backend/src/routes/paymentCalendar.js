@@ -74,6 +74,7 @@ router.get('/', async (req, res) => {
     const branchMap = new Map(branches.map((b) => [b.id, b.name]));
 
     let paidCount = 0;
+    let partialCount = 0;
     let unpaidCount = 0;
     let overdueCount = 0;
     let totalUzs = 0;
@@ -86,27 +87,36 @@ router.get('/', async (req, res) => {
       const effectiveDay = reminderCron.getEffectiveDay(year, month, p.dayOfMonth);
       const dueDate = `${year}-${String(month).padStart(2, '0')}-${String(effectiveDay).padStart(2, '0')}`;
       const daysLeft = reminderCron.diffDaysUtc(year, month, effectiveDay, today.year, today.month, today.day);
-      const isPaid = Boolean(rec?.isPaid);
+      const paymentStatus = rec?.paymentStatus || (rec?.isPaid ? 'paid' : 'unpaid');
+      const isPaid = paymentStatus === 'paid';
+      const isPartial = paymentStatus === 'partial';
+      const paidCash = Number(rec?.paidCash || 0);
+      const paidTransfer = Number(rec?.paidTransfer || 0);
+      const paidTotal = Number(rec?.paidAmount ?? (paidCash + paidTransfer)) || 0;
 
       let status = 'upcoming';
       if (isPaid) status = 'paid';
+      else if (isPartial) status = 'partial';
       else if (daysLeft < 0) status = 'overdue';
       else if (daysLeft === 0) status = 'today';
       else if (daysLeft <= 3) status = 'soon';
 
-      if (isPaid) paidCount++;
-      else {
+      if (isPaid) {
+        paidCount++;
+      } else {
         unpaidCount++;
+        if (isPartial) partialCount++;
         if (daysLeft < 0) overdueCount++;
       }
 
       const amt = Number(p.amount) || 0;
+      const effectivePaidAmt = isPaid ? (paidTotal > 0 ? paidTotal : amt) : paidTotal;
       if (p.currency === 'USD') {
         totalUsd += amt;
-        if (isPaid) paidUsd += amt;
+        paidUsd += effectivePaidAmt;
       } else {
         totalUzs += amt;
-        if (isPaid) paidUzs += amt;
+        paidUzs += effectivePaidAmt;
       }
 
       return {
@@ -130,8 +140,12 @@ router.get('/', async (req, res) => {
         bankInn: p.bankInn || '',
         notes: p.notes || '',
         isPaid,
+        isPartial,
+        paymentStatus,
+        paidCash,
+        paidTransfer,
         paidAt: rec?.paidAt || null,
-        paidAmount: rec?.paidAmount ?? null,
+        paidAmount: paidTotal,
         status,
         reminded3dAt: rec?.reminded3dAt || null,
         reminded1dAt: rec?.reminded1dAt || null,
@@ -154,14 +168,15 @@ router.get('/', async (req, res) => {
         summary: {
           totalCount: items.length,
           paidCount,
+          partialCount,
           unpaidCount,
           overdueCount,
           totalUzs,
           paidUzs,
-          unpaidUzs: totalUzs - paidUzs,
+          unpaidUzs: Math.max(0, totalUzs - paidUzs),
           totalUsd,
           paidUsd,
-          unpaidUsd: totalUsd - paidUsd,
+          unpaidUsd: Math.max(0, totalUsd - paidUsd),
         },
         settings: {
           enabled: setting ? setting.enabled : true,
@@ -473,11 +488,27 @@ router.post('/:id/toggle-paid', async (req, res) => {
     }
 
     const { monthKey } = parseMonthKey(req.body?.monthKey);
-    const isPaid = Boolean(req.body?.isPaid);
+    const paidCash = Math.max(0, Number(req.body?.paidCash) || 0);
+    const paidTransfer = Math.max(0, Number(req.body?.paidTransfer) || 0);
+    const rawStatus = req.body?.paymentStatus;
+
+    let paymentStatus = 'unpaid';
+    if (rawStatus === 'paid' || rawStatus === 'partial' || rawStatus === 'unpaid') {
+      paymentStatus = rawStatus;
+    } else if (req.body?.isPaid) {
+      paymentStatus = 'paid';
+    }
+
+    const isPaid = paymentStatus === 'paid';
+    const sumPaid = paidCash + paidTransfer;
     const paidAmount =
-      req.body?.paidAmount !== undefined && req.body?.paidAmount !== ''
-        ? Number(req.body.paidAmount) || 0
-        : existing.amount;
+      paymentStatus === 'unpaid'
+        ? 0
+        : sumPaid > 0
+        ? sumPaid
+        : isPaid
+        ? Number(existing.amount) || 0
+        : 0;
 
     const record = await prisma.recurringPaymentRecord.upsert({
       where: {
@@ -490,15 +521,21 @@ router.post('/:id/toggle-paid', async (req, res) => {
         paymentId: id,
         monthKey,
         isPaid,
-        paidAt: isPaid ? new Date() : null,
-        paidAmount: isPaid ? paidAmount : null,
-        paidById: isPaid ? req.user.id : null,
+        paymentStatus,
+        paidCash: paymentStatus === 'unpaid' ? 0 : paidCash,
+        paidTransfer: paymentStatus === 'unpaid' ? 0 : paidTransfer,
+        paidAt: paymentStatus === 'unpaid' ? null : new Date(),
+        paidAmount: paymentStatus === 'unpaid' ? null : paidAmount,
+        paidById: paymentStatus === 'unpaid' ? null : req.user.id,
       },
       update: {
         isPaid,
-        paidAt: isPaid ? new Date() : null,
-        paidAmount: isPaid ? paidAmount : null,
-        paidById: isPaid ? req.user.id : null,
+        paymentStatus,
+        paidCash: paymentStatus === 'unpaid' ? 0 : paidCash,
+        paidTransfer: paymentStatus === 'unpaid' ? 0 : paidTransfer,
+        paidAt: paymentStatus === 'unpaid' ? null : new Date(),
+        paidAmount: paymentStatus === 'unpaid' ? null : paidAmount,
+        paidById: paymentStatus === 'unpaid' ? null : req.user.id,
       },
     });
 

@@ -56,6 +56,13 @@ function getStatusMeta(item) {
       chipClass: 'bg-emerald-50 text-emerald-800 border-emerald-200 line-through opacity-80',
     };
   }
+  if (item.isPartial) {
+    return {
+      label: "Qisman to'langan",
+      badgeClass: 'bg-blue-50 text-blue-700 border-blue-200',
+      chipClass: 'bg-blue-50 text-blue-800 border-blue-300 font-medium',
+    };
+  }
   if (item.daysLeft < 0) {
     return {
       label: `${Math.abs(item.daysLeft)} kun kechikdi`,
@@ -114,6 +121,9 @@ export default function PaymentCalendarPage() {
   const [editingItem, setEditingItem] = useState(null);
   const [selectedDayNum, setSelectedDayNum] = useState(null);
   const [requisitesItem, setRequisitesItem] = useState(null);
+  const [payModalItem, setPayModalItem] = useState(null);
+  const [payForm, setPayForm] = useState({ paidCash: '', paidTransfer: '', paymentStatus: 'paid', manualStatus: false });
+  const [savingPay, setSavingPay] = useState(false);
   const [savingForm, setSavingForm] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
 
@@ -181,6 +191,7 @@ export default function PaymentCalendarPage() {
   const filteredItems = useMemo(() => {
     const list = data?.items || [];
     if (filterStatus === 'paid') return list.filter((i) => i.isPaid);
+    if (filterStatus === 'partial') return list.filter((i) => i.isPartial);
     if (filterStatus === 'unpaid') return list.filter((i) => !i.isPaid);
     return list;
   }, [data, filterStatus]);
@@ -298,15 +309,75 @@ export default function PaymentCalendarPage() {
     }
   };
 
-  const handleTogglePaid = async (item) => {
+  const openPayModal = (item) => {
+    setPayModalItem(item);
+    setPayForm({
+      paidCash: item.paidCash > 0 ? formatNumberInput(item.paidCash) : '',
+      paidTransfer: item.paidTransfer > 0 ? formatNumberInput(item.paidTransfer) : '',
+      paymentStatus: item.isPartial ? 'partial' : 'paid',
+      manualStatus: false,
+    });
+  };
+
+  const updatePayField = (field, rawVal) => {
+    const formatted = formatNumberInput(rawVal);
+    setPayForm((prev) => {
+      const next = { ...prev, [field]: formatted };
+      if (!prev.manualStatus && payModalItem) {
+        const c = Number(parseNumberInput(next.paidCash)) || 0;
+        const t = Number(parseNumberInput(next.paidTransfer)) || 0;
+        const sum = c + t;
+        const planned = Number(payModalItem.amount) || 0;
+        if (planned > 0) {
+          next.paymentStatus = sum > 0 && sum < planned ? 'partial' : 'paid';
+        } else {
+          // Reja summasi bo'lmasa: bitta qismi kiritilsa qisman, ikkalasi ham kiritilsa to'liq
+          next.paymentStatus = (c > 0) !== (t > 0) ? 'partial' : 'paid';
+        }
+      }
+      return next;
+    });
+  };
+
+  const handleSavePay = async (e) => {
+    e.preventDefault();
+    if (!payModalItem) return;
+    setSavingPay(true);
+    try {
+      const paidCash = Number(parseNumberInput(payForm.paidCash)) || 0;
+      const paidTransfer = Number(parseNumberInput(payForm.paidTransfer)) || 0;
+      await api.post(`/payment-calendar/${payModalItem.id}/toggle-paid`, {
+        monthKey,
+        paymentStatus: payForm.paymentStatus,
+        isPaid: payForm.paymentStatus === 'paid',
+        paidCash,
+        paidTransfer,
+      });
+      toast.success(
+        payForm.paymentStatus === 'paid'
+          ? `"${payModalItem.title}" to'liq to'langan deb belgilandi`
+          : `"${payModalItem.title}" qisman to'langan deb saqlandi`
+      );
+      setPayModalItem(null);
+      fetchCalendar(monthKey);
+    } catch (err) {
+      toast.error(err.response?.data?.message || "To'lovni saqlashda xatolik");
+    } finally {
+      setSavingPay(false);
+    }
+  };
+
+  const handleResetPaid = async (item) => {
     setTogglingId(item.id);
     try {
-      const nextPaid = !item.isPaid;
       await api.post(`/payment-calendar/${item.id}/toggle-paid`, {
         monthKey,
-        isPaid: nextPaid,
+        paymentStatus: 'unpaid',
+        isPaid: false,
+        paidCash: 0,
+        paidTransfer: 0,
       });
-      toast.success(nextPaid ? `"${item.title}" to'langan deb belgilandi` : "To'lov holati bekor qilindi");
+      toast.success("To'lov holati bekor qilindi");
       fetchCalendar(monthKey);
     } catch (err) {
       toast.error(err.response?.data?.message || "Holatni o'zgartirishda xatolik");
@@ -551,6 +622,7 @@ export default function PaymentCalendarPage() {
               {[
                 { id: 'all', label: `Barchasi (${summary.totalCount})` },
                 { id: 'unpaid', label: `Kutilayotgan (${summary.unpaidCount})` },
+                ...(summary.partialCount > 0 ? [{ id: 'partial', label: `Qisman (${summary.partialCount})` }] : []),
                 { id: 'paid', label: `Bajarilgan (${summary.paidCount})` },
               ].map((tab) => (
                 <button
@@ -646,7 +718,16 @@ export default function PaymentCalendarPage() {
                           ) : null}
                         </td>
                         <td className="px-4 py-3 text-right font-semibold text-slate-900 whitespace-nowrap">
-                          {item.amount > 0 ? formatMoney(item.amount, item.currency) : <span className="text-slate-400 font-normal">—</span>}
+                          <div>
+                            {item.amount > 0 ? formatMoney(item.amount, item.currency) : <span className="text-slate-400 font-normal">—</span>}
+                          </div>
+                          {(item.paidCash > 0 || item.paidTransfer > 0) && (
+                            <div className="text-[11px] font-normal text-slate-500 mt-0.5">
+                              {item.paidCash > 0 && <span>Naqd: {formatMoney(item.paidCash, item.currency)}</span>}
+                              {item.paidCash > 0 && item.paidTransfer > 0 && <span> · </span>}
+                              {item.paidTransfer > 0 && <span>Perech.: {formatMoney(item.paidTransfer, item.currency)}</span>}
+                            </div>
+                          )}
                         </td>
                         <td className="px-4 py-3 whitespace-nowrap">
                           <span className={`inline-block px-2 py-0.5 text-xs font-medium rounded-md border ${meta.badgeClass}`}>
@@ -658,7 +739,7 @@ export default function PaymentCalendarPage() {
                             {item.isPaid ? (
                               <button
                                 type="button"
-                                onClick={() => handleTogglePaid(item)}
+                                onClick={() => handleResetPaid(item)}
                                 disabled={busy}
                                 className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 inline-flex items-center gap-1"
                                 title="To'langanlikni bekor qilish"
@@ -669,12 +750,16 @@ export default function PaymentCalendarPage() {
                             ) : (
                               <button
                                 type="button"
-                                onClick={() => handleTogglePaid(item)}
+                                onClick={() => openPayModal(item)}
                                 disabled={busy}
-                                className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 inline-flex items-center gap-1"
+                                className={`px-3 py-1.5 text-xs font-semibold rounded-lg text-white inline-flex items-center gap-1 ${
+                                  item.isPartial
+                                    ? 'bg-blue-600 hover:bg-blue-700'
+                                    : 'bg-emerald-600 hover:bg-emerald-700'
+                                }`}
                               >
                                 <Check size={14} />
-                                To'ladim
+                                {item.isPartial ? "To'ldirish" : "To'ladim"}
                               </button>
                             )}
                             <button
@@ -1063,16 +1148,25 @@ export default function PaymentCalendarPage() {
                       <div className="flex items-center gap-1.5 shrink-0">
                         <button
                           type="button"
-                          onClick={() => handleTogglePaid(item)}
+                          onClick={() => {
+                            if (item.isPaid) {
+                              handleResetPaid(item);
+                            } else {
+                              setSelectedDayNum(null);
+                              openPayModal(item);
+                            }
+                          }}
                           disabled={busy}
                           className={`px-2.5 py-1.5 text-xs font-medium rounded-lg inline-flex items-center gap-1 ${
                             item.isPaid
                               ? 'border border-slate-200 text-slate-600 hover:bg-slate-100'
+                              : item.isPartial
+                              ? 'bg-blue-600 text-white hover:bg-blue-700'
                               : 'bg-emerald-600 text-white hover:bg-emerald-700'
                           }`}
                         >
                           {item.isPaid ? <RotateCcw size={13} /> : <Check size={13} />}
-                          {item.isPaid ? 'Bekor' : "To'ladim"}
+                          {item.isPaid ? 'Bekor' : item.isPartial ? "To'ldirish" : "To'ladim"}
                         </button>
                         <button
                           type="button"
@@ -1111,6 +1205,143 @@ export default function PaymentCalendarPage() {
                   Yopish
                 </button>
               </div>
+            </div>
+          </div>
+        </ModalPortal>
+      )}
+
+      {/* Pay Modal (Naqd + Perechisleniya + Qisman/To'liq) */}
+      {payModalItem && (
+        <ModalPortal>
+          <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl border border-slate-200 w-full max-w-md shadow-xl">
+              <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+                <div className="min-w-0 pr-2">
+                  <h3 className="font-semibold text-slate-900 truncate">{payModalItem.title}</h3>
+                  {payModalItem.amount > 0 && (
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Reja: <span className="font-semibold text-slate-700">{formatMoney(payModalItem.amount, payModalItem.currency)}</span>
+                    </p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPayModalItem(null)}
+                  className="p-1 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <form onSubmit={handleSavePay} className="p-5 space-y-4">
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Naqd ({payModalItem.currency})
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="0"
+                      value={payForm.paidCash}
+                      onChange={(e) => updatePayField('paidCash', e.target.value)}
+                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:border-teal-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Perechisleniya ({payModalItem.currency})
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="0"
+                      value={payForm.paidTransfer}
+                      onChange={(e) => updatePayField('paidTransfer', e.target.value)}
+                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:border-teal-500"
+                    />
+                  </div>
+                </div>
+
+                {(() => {
+                  const totalEntered =
+                    (Number(parseNumberInput(payForm.paidCash)) || 0) +
+                    (Number(parseNumberInput(payForm.paidTransfer)) || 0);
+                  const remaining = payModalItem.amount > 0 ? Math.max(0, payModalItem.amount - totalEntered) : 0;
+                  return (
+                    <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+                      <span className="text-slate-600">
+                        Jami kiritildi: <strong className="text-slate-900">{formatMoney(totalEntered, payModalItem.currency)}</strong>
+                      </span>
+                      {payModalItem.amount > 0 && remaining > 0 && (
+                        <span className="text-amber-700 font-medium">
+                          Qoldiq: {formatMoney(remaining, payModalItem.currency)}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })()}
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">To'lov holati</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPayForm((p) => ({ ...p, paymentStatus: 'partial', manualStatus: true }))}
+                      className={`py-2 px-3 rounded-xl border text-xs font-semibold transition-colors ${
+                        payForm.paymentStatus === 'partial'
+                          ? 'bg-blue-50 border-blue-400 text-blue-800'
+                          : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      Qisman to'langan
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPayForm((p) => ({ ...p, paymentStatus: 'paid', manualStatus: true }))}
+                      className={`py-2 px-3 rounded-xl border text-xs font-semibold transition-colors ${
+                        payForm.paymentStatus === 'paid'
+                          ? 'bg-emerald-50 border-emerald-400 text-emerald-800'
+                          : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      To'liq to'langan
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between pt-1">
+                  {payModalItem.isPartial ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = payModalItem;
+                        setPayModalItem(null);
+                        handleResetPaid(target);
+                      }}
+                      className="text-xs font-medium text-red-600 hover:underline"
+                    >
+                      Bekor qilish
+                    </button>
+                  ) : (
+                    <span />
+                  )}
+
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPayModalItem(null)}
+                      className="btn-secondary text-sm py-2"
+                    >
+                      Yopish
+                    </button>
+                    <button type="submit" disabled={savingPay} className="btn-primary text-sm py-2">
+                      {savingPay && <Loader2 size={15} className="animate-spin" />}
+                      Saqlash
+                    </button>
+                  </div>
+                </div>
+              </form>
             </div>
           </div>
         </ModalPortal>
