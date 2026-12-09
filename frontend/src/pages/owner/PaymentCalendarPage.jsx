@@ -122,7 +122,14 @@ export default function PaymentCalendarPage() {
   const [selectedDayNum, setSelectedDayNum] = useState(null);
   const [requisitesItem, setRequisitesItem] = useState(null);
   const [payModalItem, setPayModalItem] = useState(null);
-  const [payForm, setPayForm] = useState({ paidCash: '', paidTransfer: '', paymentStatus: 'paid', manualStatus: false });
+  const [payForm, setPayForm] = useState({
+    paidCash: '',
+    paidCashCurrency: 'UZS',
+    paidTransfer: '',
+    paidTransferCurrency: 'UZS',
+    paymentStatus: 'paid',
+    manualStatus: false,
+  });
   const [savingPay, setSavingPay] = useState(false);
   const [savingForm, setSavingForm] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
@@ -313,7 +320,9 @@ export default function PaymentCalendarPage() {
     setPayModalItem(item);
     setPayForm({
       paidCash: item.paidCash > 0 ? formatNumberInput(item.paidCash) : '',
+      paidCashCurrency: item.paidCash > 0 ? (item.paidCashCurrency || item.currency || 'UZS') : (item.currency || 'UZS'),
       paidTransfer: item.paidTransfer > 0 ? formatNumberInput(item.paidTransfer) : '',
+      paidTransferCurrency: item.paidTransfer > 0 ? (item.paidTransferCurrency || 'UZS') : 'UZS',
       paymentStatus: item.isPartial ? 'partial' : 'paid',
       manualStatus: false,
     });
@@ -326,12 +335,14 @@ export default function PaymentCalendarPage() {
       if (!prev.manualStatus && payModalItem) {
         const c = Number(parseNumberInput(next.paidCash)) || 0;
         const t = Number(parseNumberInput(next.paidTransfer)) || 0;
-        const sum = c + t;
         const planned = Number(payModalItem.amount) || 0;
-        if (planned > 0) {
+        const sameCur =
+          (c === 0 || next.paidCashCurrency === payModalItem.currency) &&
+          (t === 0 || next.paidTransferCurrency === payModalItem.currency);
+        if (planned > 0 && sameCur) {
+          const sum = c + t;
           next.paymentStatus = sum > 0 && sum < planned ? 'partial' : 'paid';
         } else {
-          // Reja summasi bo'lmasa: bitta qismi kiritilsa qisman, ikkalasi ham kiritilsa to'liq
           next.paymentStatus = (c > 0) !== (t > 0) ? 'partial' : 'paid';
         }
       }
@@ -351,7 +362,9 @@ export default function PaymentCalendarPage() {
         paymentStatus: payForm.paymentStatus,
         isPaid: payForm.paymentStatus === 'paid',
         paidCash,
+        paidCashCurrency: payForm.paidCashCurrency,
         paidTransfer,
+        paidTransferCurrency: payForm.paidTransferCurrency,
       });
       toast.success(
         payForm.paymentStatus === 'paid'
@@ -723,9 +736,9 @@ export default function PaymentCalendarPage() {
                           </div>
                           {(item.paidCash > 0 || item.paidTransfer > 0) && (
                             <div className="text-[11px] font-normal text-slate-500 mt-0.5">
-                              {item.paidCash > 0 && <span>Naqd: {formatMoney(item.paidCash, item.currency)}</span>}
+                              {item.paidCash > 0 && <span>Naqd: {formatMoney(item.paidCash, item.paidCashCurrency || item.currency)}</span>}
                               {item.paidCash > 0 && item.paidTransfer > 0 && <span> · </span>}
-                              {item.paidTransfer > 0 && <span>Perech.: {formatMoney(item.paidTransfer, item.currency)}</span>}
+                              {item.paidTransfer > 0 && <span>Perech.: {formatMoney(item.paidTransfer, item.paidTransferCurrency || item.currency)}</span>}
                             </div>
                           )}
                         </td>
@@ -1234,50 +1247,70 @@ export default function PaymentCalendarPage() {
               </div>
 
               <form onSubmit={handleSavePay} className="p-5 space-y-4">
-                <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-3">
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Naqd ({payModalItem.currency})
-                    </label>
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      placeholder="0"
-                      value={payForm.paidCash}
-                      onChange={(e) => updatePayField('paidCash', e.target.value)}
-                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:border-teal-500"
-                    />
+                    <label className="block text-xs font-medium text-slate-700 mb-1">Naqd</label>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="0"
+                        value={payForm.paidCash}
+                        onChange={(e) => updatePayField('paidCash', e.target.value)}
+                        className="flex-1 px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:border-teal-500"
+                      />
+                      <select
+                        value={payForm.paidCashCurrency}
+                        onChange={(e) => setPayForm((p) => ({ ...p, paidCashCurrency: e.target.value }))}
+                        className="w-24 px-2.5 py-2 text-sm border border-slate-300 rounded-xl bg-white focus:outline-none focus:border-teal-500 font-medium"
+                      >
+                        <option value="UZS">so'm</option>
+                        <option value="USD">$</option>
+                      </select>
+                    </div>
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Perechisleniya ({payModalItem.currency})
-                    </label>
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      placeholder="0"
-                      value={payForm.paidTransfer}
-                      onChange={(e) => updatePayField('paidTransfer', e.target.value)}
-                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:border-teal-500"
-                    />
+                    <label className="block text-xs font-medium text-slate-700 mb-1">Perechisleniya</label>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="0"
+                        value={payForm.paidTransfer}
+                        onChange={(e) => updatePayField('paidTransfer', e.target.value)}
+                        className="flex-1 px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:border-teal-500"
+                      />
+                      <select
+                        value={payForm.paidTransferCurrency}
+                        onChange={(e) => setPayForm((p) => ({ ...p, paidTransferCurrency: e.target.value }))}
+                        className="w-24 px-2.5 py-2 text-sm border border-slate-300 rounded-xl bg-white focus:outline-none focus:border-teal-500 font-medium"
+                      >
+                        <option value="UZS">so'm</option>
+                        <option value="USD">$</option>
+                      </select>
+                    </div>
                   </div>
                 </div>
 
                 {(() => {
-                  const totalEntered =
-                    (Number(parseNumberInput(payForm.paidCash)) || 0) +
-                    (Number(parseNumberInput(payForm.paidTransfer)) || 0);
-                  const remaining = payModalItem.amount > 0 ? Math.max(0, payModalItem.amount - totalEntered) : 0;
+                  const cashAmt = Number(parseNumberInput(payForm.paidCash)) || 0;
+                  const trAmt = Number(parseNumberInput(payForm.paidTransfer)) || 0;
+                  let sumUzs = 0;
+                  let sumUsd = 0;
+                  if (payForm.paidCashCurrency === 'USD') sumUsd += cashAmt;
+                  else sumUzs += cashAmt;
+                  if (payForm.paidTransferCurrency === 'USD') sumUsd += trAmt;
+                  else sumUzs += trAmt;
+                  const parts = [];
+                  if (sumUzs > 0) parts.push(formatMoney(sumUzs, 'UZS'));
+                  if (sumUsd > 0) parts.push(formatMoney(sumUsd, 'USD'));
+                  const summaryStr = parts.length ? parts.join(' + ') : formatMoney(0, payModalItem.currency);
+
                   return (
                     <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs">
                       <span className="text-slate-600">
-                        Jami kiritildi: <strong className="text-slate-900">{formatMoney(totalEntered, payModalItem.currency)}</strong>
+                        Jami kiritildi: <strong className="text-slate-900">{summaryStr}</strong>
                       </span>
-                      {payModalItem.amount > 0 && remaining > 0 && (
-                        <span className="text-amber-700 font-medium">
-                          Qoldiq: {formatMoney(remaining, payModalItem.currency)}
-                        </span>
-                      )}
                     </div>
                   );
                 })()}

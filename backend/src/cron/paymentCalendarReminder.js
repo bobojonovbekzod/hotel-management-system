@@ -268,8 +268,8 @@ async function runPaymentReminders({ companyId = null, force = false } = {}) {
           let partialInfo = '';
           if (rec?.paymentStatus === 'partial') {
             const pParts = [];
-            if (rec.paidCash > 0) pParts.push(`Naqd ${formatMoney(rec.paidCash, payment.currency)}`);
-            if (rec.paidTransfer > 0) pParts.push(`Perech. ${formatMoney(rec.paidTransfer, payment.currency)}`);
+            if (rec.paidCash > 0) pParts.push(`Naqd ${formatMoney(rec.paidCash, rec.paidCashCurrency || payment.currency)}`);
+            if (rec.paidTransfer > 0) pParts.push(`Perech. ${formatMoney(rec.paidTransfer, rec.paidTransferCurrency || payment.currency)}`);
             partialInfo = pParts.join(', ') || "qisman to'langan";
           }
           dueItems.push({

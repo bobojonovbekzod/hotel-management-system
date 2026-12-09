@@ -942,7 +942,9 @@ model RecurringPaymentRecord {
   isPaid                  Boolean   @default(false)
   paymentStatus           String    @default("unpaid") // unpaid | partial | paid
   paidCash                Float     @default(0)
+  paidCashCurrency        String    @default("UZS") // UZS | USD
   paidTransfer            Float     @default(0)
+  paidTransferCurrency    String    @default("UZS") // UZS | USD
   paidAt                  DateTime?
   paidAmount              Float?
   paidById                Int?
