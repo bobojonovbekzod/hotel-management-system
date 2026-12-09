@@ -113,7 +113,19 @@ function buildTelegramText(items, todayStr) {
     const branch = item.branchName ? ` · ${escHtml(item.branchName)}` : '';
     const amount = item.payment.amount > 0 ? ` — <b>${formatMoney(item.payment.amount, item.payment.currency)}</b>` : '';
     const extra = item.stage === 'overdue' ? ` (${Math.abs(item.diffDays)} kun kechikdi)` : ` (${item.dueDate})`;
-    return `• ${escHtml(item.payment.title)}${branch}${amount}${extra}`;
+    let line = `• ${escHtml(item.payment.title)}${branch}${amount}${extra}`;
+    const subParts = [];
+    if (item.payment.payerCompany) subParts.push(`Firma: ${escHtml(item.payment.payerCompany)}`);
+    if (item.payment.hasBankDetails) {
+      if (item.payment.bankName) subParts.push(`Bank: ${escHtml(item.payment.bankName)}`);
+      if (item.payment.bankAccount) subParts.push(`H/R: <code>${escHtml(item.payment.bankAccount)}</code>`);
+      if (item.payment.bankMfo) subParts.push(`MFO: ${escHtml(item.payment.bankMfo)}`);
+      if (item.payment.bankInn) subParts.push(`INN: ${escHtml(item.payment.bankInn)}`);
+    }
+    if (subParts.length) {
+      line += `\n   <i>${subParts.join(' | ')}</i>`;
+    }
+    return line;
   };
 
   if (overdue.length) {

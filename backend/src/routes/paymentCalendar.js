@@ -9,6 +9,17 @@ const prisma = new PrismaClient();
 // Barcha endpointlar faqat owner uchun
 router.use(authenticate, authorize('owner'));
 
+const DEFAULT_CATEGORIES = [
+  'Ijara',
+  'Kommunal',
+  'Soliq',
+  'Kredit',
+  'Maosh / Avans',
+  'Tursbor',
+  "Qo'riqlash",
+  'Boshqa',
+];
+
 function parseMonthKey(raw) {
   if (typeof raw === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(raw.trim())) {
     const [y, m] = raw.trim().split('-').map(Number);
@@ -26,7 +37,7 @@ router.get('/', async (req, res) => {
     const today = reminderCron.getTashkentNow();
     const totalDays = reminderCron.daysInMonth(year, month);
 
-    const [payments, branches, setting] = await Promise.all([
+    const [payments, branches, setting, customCategories] = await Promise.all([
       prisma.recurringPayment.findMany({
         where: { companyId, isActive: true },
         orderBy: [{ dayOfMonth: 'asc' }, { id: 'asc' }],
@@ -39,7 +50,18 @@ router.get('/', async (req, res) => {
       prisma.paymentReminderSetting.findUnique({
         where: { companyId },
       }),
+      prisma.paymentCalendarCategory.findMany({
+        where: { companyId },
+        orderBy: { name: 'asc' },
+      }),
     ]);
+
+    const categorySet = new Set(DEFAULT_CATEGORIES);
+    for (const c of customCategories) categorySet.add(c.name);
+    for (const p of payments) {
+      if (p.category) categorySet.add(p.category);
+    }
+    const categories = Array.from(categorySet);
 
     const paymentIds = payments.map((p) => p.id);
     const records = paymentIds.length
@@ -100,6 +122,12 @@ router.get('/', async (req, res) => {
         branchId: p.branchId,
         branchName: p.branchId ? branchMap.get(p.branchId) || '' : '',
         category: p.category || '',
+        payerCompany: p.payerCompany || '',
+        hasBankDetails: Boolean(p.hasBankDetails),
+        bankName: p.bankName || '',
+        bankAccount: p.bankAccount || '',
+        bankMfo: p.bankMfo || '',
+        bankInn: p.bankInn || '',
         notes: p.notes || '',
         isPaid,
         paidAt: rec?.paidAt || null,
@@ -121,6 +149,7 @@ router.get('/', async (req, res) => {
         daysInMonth: totalDays,
         today: today.dateStr,
         branches,
+        categories,
         items,
         summary: {
           totalCount: items.length,
@@ -155,11 +184,46 @@ router.get('/', async (req, res) => {
   }
 });
 
+// POST /api/payment-calendar/categories
+router.post('/categories', async (req, res) => {
+  try {
+    const companyId = req.user.companyId;
+    const name = String(req.body?.name || '').trim();
+    if (!name) {
+      return res.status(400).json({ success: false, message: 'Kategoriya nomini kiriting.' });
+    }
+    const saved = await prisma.paymentCalendarCategory.upsert({
+      where: { companyId_name: { companyId, name } },
+      create: { companyId, name },
+      update: {},
+    });
+    res.status(201).json({ success: true, data: saved });
+  } catch (err) {
+    console.error('[PAYMENT-CALENDAR] POST category error:', err);
+    res.status(500).json({ success: false, message: "Kategoriyani qo'shishda xatolik." });
+  }
+});
+
 // POST /api/payment-calendar
 router.post('/', async (req, res) => {
   try {
     const companyId = req.user.companyId;
-    const { title, amount, currency, dayOfMonth, remindTime, branchId, category, notes } = req.body || {};
+    const {
+      title,
+      amount,
+      currency,
+      dayOfMonth,
+      remindTime,
+      branchId,
+      category,
+      payerCompany,
+      hasBankDetails,
+      bankName,
+      bankAccount,
+      bankMfo,
+      bankInn,
+      notes,
+    } = req.body || {};
 
     const cleanTime =
       typeof remindTime === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(remindTime.trim())
@@ -183,6 +247,8 @@ router.post('/', async (req, res) => {
 
     const validCurrency = currency === 'USD' ? 'USD' : 'UZS';
     const parsedBranchId = branchId ? parseInt(branchId, 10) : null;
+    const withBank = Boolean(hasBankDetails);
+    const cleanStr = (v) => (v !== undefined && v !== null && String(v).trim() ? String(v).trim() : null);
 
     const created = await prisma.recurringPayment.create({
       data: {
@@ -193,8 +259,14 @@ router.post('/', async (req, res) => {
         currency: validCurrency,
         dayOfMonth: dayNum,
         remindTime: cleanTime,
-        category: category ? String(category).trim() : null,
-        notes: notes ? String(notes).trim() : null,
+        category: cleanStr(category),
+        payerCompany: cleanStr(payerCompany),
+        hasBankDetails: withBank,
+        bankName: withBank ? cleanStr(bankName) : null,
+        bankAccount: withBank ? cleanStr(bankAccount) : null,
+        bankMfo: withBank ? cleanStr(bankMfo) : null,
+        bankInn: withBank ? cleanStr(bankInn) : null,
+        notes: cleanStr(notes),
         isActive: true,
         createdById: req.user.id,
       },
@@ -300,7 +372,22 @@ router.put('/:id', async (req, res) => {
       return res.status(404).json({ success: false, message: "To'lov topilmadi." });
     }
 
-    const { title, amount, currency, dayOfMonth, remindTime, branchId, category, notes } = req.body || {};
+    const {
+      title,
+      amount,
+      currency,
+      dayOfMonth,
+      remindTime,
+      branchId,
+      category,
+      payerCompany,
+      hasBankDetails,
+      bankName,
+      bankAccount,
+      bankMfo,
+      bankInn,
+      notes,
+    } = req.body || {};
     const cleanTitle = title !== undefined ? String(title).trim() : existing.title;
     if (!cleanTitle) {
       return res.status(400).json({ success: false, message: "To'lov nomini kiriting." });
@@ -323,6 +410,9 @@ router.put('/:id', async (req, res) => {
         ? (typeof remindTime === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(remindTime.trim()) ? remindTime.trim() : '09:00')
         : (existing.remindTime || '09:00');
 
+    const withBank = hasBankDetails !== undefined ? Boolean(hasBankDetails) : existing.hasBankDetails;
+    const cleanStr = (v) => (v !== undefined && v !== null && String(v).trim() ? String(v).trim() : null);
+
     const updated = await prisma.recurringPayment.update({
       where: { id },
       data: {
@@ -332,8 +422,14 @@ router.put('/:id', async (req, res) => {
         dayOfMonth: dayNum,
         remindTime: cleanTime,
         branchId: Number.isInteger(parsedBranchId) ? parsedBranchId : null,
-        category: category !== undefined ? (String(category).trim() || null) : existing.category,
-        notes: notes !== undefined ? (String(notes).trim() || null) : existing.notes,
+        category: category !== undefined ? cleanStr(category) : existing.category,
+        payerCompany: payerCompany !== undefined ? cleanStr(payerCompany) : existing.payerCompany,
+        hasBankDetails: withBank,
+        bankName: withBank ? (bankName !== undefined ? cleanStr(bankName) : existing.bankName) : null,
+        bankAccount: withBank ? (bankAccount !== undefined ? cleanStr(bankAccount) : existing.bankAccount) : null,
+        bankMfo: withBank ? (bankMfo !== undefined ? cleanStr(bankMfo) : existing.bankMfo) : null,
+        bankInn: withBank ? (bankInn !== undefined ? cleanStr(bankInn) : existing.bankInn) : null,
+        notes: notes !== undefined ? cleanStr(notes) : existing.notes,
       },
     });
 

@@ -896,25 +896,42 @@ model InvestorProfitStatus {
 
 // To'lov kalendari: har oyda takrorlanadigan majburiy to'lovlar (faqat owner)
 model RecurringPayment {
-  id          Int      @id @default(autoincrement())
-  companyId   Int
-  branchId    Int?
-  title       String
-  amount      Float    @default(0)
-  currency    String   @default("UZS") // UZS | USD
-  dayOfMonth  Int      // 1..31
-  remindTime  String   @default("09:00") // HH:MM (Toshkent)
-  category    String?
-  notes       String?
-  isActive    Boolean  @default(true)
-  createdById Int?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id             Int      @id @default(autoincrement())
+  companyId      Int
+  branchId       Int?
+  title          String
+  amount         Float    @default(0)
+  currency       String   @default("UZS") // UZS | USD
+  dayOfMonth     Int      // 1..31
+  remindTime     String   @default("09:00") // HH:MM (Toshkent)
+  category       String?
+  payerCompany   String?  // Qaysi firma orqali to'lanadi
+  hasBankDetails Boolean  @default(false)
+  bankName       String?
+  bankAccount    String?
+  bankMfo        String?
+  bankInn        String?
+  notes          String?
+  isActive       Boolean  @default(true)
+  createdById    Int?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
   records     RecurringPaymentRecord[]
 
   @@index([companyId, isActive])
   @@map("recurring_payments")
+}
+
+// To'lov kalendari: custom kategoriyalar (dropdown uchun)
+model PaymentCalendarCategory {
+  id        Int      @id @default(autoincrement())
+  companyId Int
+  name      String
+  createdAt DateTime @default(now())
+
+  @@unique([companyId, name])
+  @@map("payment_calendar_categories")
 }
 
 // To'lov kalendari: har bir oy uchun to'langanlik holati va yuborilgan eslatmalar

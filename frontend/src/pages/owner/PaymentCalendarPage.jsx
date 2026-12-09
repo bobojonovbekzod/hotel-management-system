@@ -12,6 +12,13 @@ import {
   X,
   Loader2,
   CalendarDays,
+  CalendarClock,
+  CheckCircle2,
+  Clock,
+  AlertTriangle,
+  List,
+  Landmark,
+  Copy,
 } from 'lucide-react';
 import ModalPortal from '../../components/common/ModalPortal';
 import { formatNumberInput, parseNumberInput } from '../../lib/formatters';
@@ -23,8 +30,6 @@ const MONTHS_UZ = [
 
 const WEEKDAYS_UZ = ['Du', 'Se', 'Ch', 'Pa', 'Ju', 'Sh', 'Ya'];
 const MAX_CELL_ITEMS = 2;
-
-const CATEGORY_PRESETS = ['Ijara', 'Kommunal', 'Soliq', 'Kredit', 'Internet / Aloqa', 'Boshqa'];
 
 function getCurrentMonthKey() {
   const now = new Date();
@@ -79,28 +84,44 @@ function getStatusMeta(item) {
   };
 }
 
+const EMPTY_FORM = {
+  title: '',
+  amount: '',
+  currency: 'UZS',
+  dayOfMonth: '1',
+  remindTime: '09:00',
+  branchId: '',
+  category: '',
+  payerCompany: '',
+  hasBankDetails: false,
+  bankName: '',
+  bankAccount: '',
+  bankMfo: '',
+  bankInn: '',
+  notes: '',
+};
+
 export default function PaymentCalendarPage() {
   const [monthKey, setMonthKey] = useState(getCurrentMonthKey);
+  const [viewMode, setViewMode] = useState('table'); // 'table' | 'calendar'
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState(null);
   const [filterStatus, setFilterStatus] = useState('all'); // 'all' | 'unpaid' | 'paid'
   const [togglingId, setTogglingId] = useState(null);
 
-  // Add/Edit modal
+  // Modals
   const [showFormModal, setShowFormModal] = useState(false);
   const [editingItem, setEditingItem] = useState(null);
-  const [selectedDayNum, setSelectedDayNum] = useState(null); // Kun katagi bosilganda barcha to'lovlar modali
+  const [selectedDayNum, setSelectedDayNum] = useState(null);
+  const [requisitesItem, setRequisitesItem] = useState(null);
   const [savingForm, setSavingForm] = useState(false);
-  const [form, setForm] = useState({
-    title: '',
-    amount: '',
-    currency: 'UZS',
-    dayOfMonth: '1',
-    remindTime: '09:00',
-    branchId: '',
-    category: '',
-    notes: '',
-  });
+  const [form, setForm] = useState(EMPTY_FORM);
+
+  // Inline add category inside modal
+  const [showNewCatInput, setShowNewCatInput] = useState(false);
+  const [newCatName, setNewCatName] = useState('');
+  const [savingCat, setSavingCat] = useState(false);
+  const [localCategories, setLocalCategories] = useState([]);
 
   const fetchCalendar = async (targetMonth = monthKey) => {
     setLoading(true);
@@ -108,6 +129,7 @@ export default function PaymentCalendarPage() {
       const res = await api.get('/payment-calendar', { params: { month: targetMonth } });
       if (res.data?.success) {
         setData(res.data.data);
+        setLocalCategories(res.data.data.categories || []);
       }
     } catch (err) {
       toast.error(err.response?.data?.message || "To'lov kalendarini yuklashda xatolik");
@@ -124,11 +146,10 @@ export default function PaymentCalendarPage() {
   const monthLabel = `${MONTHS_UZ[monthNum - 1]} ${yearNum}`;
   const isCurrentMonth = monthKey === getCurrentMonthKey();
 
-  // Build calendar cells (Monday-first)
   const calendarCells = useMemo(() => {
     const totalDays = data?.daysInMonth || new Date(yearNum, monthNum, 0).getDate();
-    const firstWeekday = new Date(Date.UTC(yearNum, monthNum - 1, 1)).getUTCDay(); // 0=Sun..6=Sat
-    const leadingBlanks = (firstWeekday + 6) % 7; // Mon=0..Sun=6
+    const firstWeekday = new Date(Date.UTC(yearNum, monthNum - 1, 1)).getUTCDay();
+    const leadingBlanks = (firstWeekday + 6) % 7;
 
     const byDay = new Map();
     for (const item of data?.items || []) {
@@ -171,21 +192,16 @@ export default function PaymentCalendarPage() {
 
   const openAddModal = (presetDay = 1) => {
     setEditingItem(null);
-    setForm({
-      title: '',
-      amount: '',
-      currency: 'UZS',
-      dayOfMonth: String(presetDay),
-      remindTime: '09:00',
-      branchId: '',
-      category: '',
-      notes: '',
-    });
+    setShowNewCatInput(false);
+    setNewCatName('');
+    setForm({ ...EMPTY_FORM, dayOfMonth: String(presetDay) });
     setShowFormModal(true);
   };
 
   const openEditModal = (item) => {
     setEditingItem(item);
+    setShowNewCatInput(false);
+    setNewCatName('');
     setForm({
       title: item.title || '',
       amount: item.amount ? formatNumberInput(item.amount) : '',
@@ -194,9 +210,35 @@ export default function PaymentCalendarPage() {
       remindTime: item.remindTime || '09:00',
       branchId: item.branchId ? String(item.branchId) : '',
       category: item.category || '',
+      payerCompany: item.payerCompany || '',
+      hasBankDetails: Boolean(item.hasBankDetails),
+      bankName: item.bankName || '',
+      bankAccount: item.bankAccount || '',
+      bankMfo: item.bankMfo || '',
+      bankInn: item.bankInn || '',
       notes: item.notes || '',
     });
     setShowFormModal(true);
+  };
+
+  const handleAddCategory = async () => {
+    const name = newCatName.trim();
+    if (!name) return;
+    setSavingCat(true);
+    try {
+      const res = await api.post('/payment-calendar/categories', { name });
+      if (res.data?.success) {
+        setLocalCategories((prev) => (prev.includes(name) ? prev : [...prev, name]));
+        setForm((prev) => ({ ...prev, category: name }));
+        setNewCatName('');
+        setShowNewCatInput(false);
+        toast.success(`"${name}" kategoriyasi qo'shildi`);
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Kategoriya qo'shishda xatolik");
+    } finally {
+      setSavingCat(false);
+    }
   };
 
   const handleSaveForm = async (e) => {
@@ -207,7 +249,7 @@ export default function PaymentCalendarPage() {
     }
     const dayNum = parseInt(form.dayOfMonth, 10);
     if (!dayNum || dayNum < 1 || dayNum > 31) {
-      toast.error('Oyning kuni 1 dan 31 gacha bo\'lishi kerak');
+      toast.error("Oyning kuni 1 dan 31 gacha bo'lishi kerak");
       return;
     }
 
@@ -221,6 +263,12 @@ export default function PaymentCalendarPage() {
         remindTime: form.remindTime || '09:00',
         branchId: form.branchId ? parseInt(form.branchId, 10) : null,
         category: form.category.trim() || null,
+        payerCompany: form.payerCompany.trim() || null,
+        hasBankDetails: Boolean(form.hasBankDetails),
+        bankName: form.hasBankDetails ? form.bankName.trim() || null : null,
+        bankAccount: form.hasBankDetails ? form.bankAccount.trim() || null : null,
+        bankMfo: form.hasBankDetails ? form.bankMfo.trim() || null : null,
+        bankInn: form.hasBankDetails ? form.bankInn.trim() || null : null,
         notes: form.notes.trim() || null,
       };
       if (editingItem) {
@@ -267,6 +315,11 @@ export default function PaymentCalendarPage() {
     }
   };
 
+  const copyText = (text, label) => {
+    if (!text) return;
+    navigator.clipboard?.writeText(text).then(() => toast.success(`${label} nusxalandi`));
+  };
+
   const summary = data?.summary || {
     totalCount: 0,
     paidCount: 0,
@@ -284,11 +337,37 @@ export default function PaymentCalendarPage() {
     <div className="space-y-5 max-w-7xl mx-auto">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900">To'lov kalendari</h1>
-        </div>
+        <h1 className="text-xl font-bold text-slate-900">To'lov kalendari</h1>
 
         <div className="flex flex-wrap items-center gap-2">
+          {/* View mode toggle: Jadval / Kalendar */}
+          <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs font-medium">
+            <button
+              type="button"
+              onClick={() => setViewMode('table')}
+              className={`px-3 py-1.5 rounded-lg inline-flex items-center gap-1.5 transition-colors ${
+                viewMode === 'table'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <List size={14} />
+              Jadval
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('calendar')}
+              className={`px-3 py-1.5 rounded-lg inline-flex items-center gap-1.5 transition-colors ${
+                viewMode === 'calendar'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <CalendarDays size={14} />
+              Kalendar
+            </button>
+          </div>
+
           {/* Month Switcher */}
           <div className="flex items-center bg-white border border-slate-200 rounded-xl px-1 py-1">
             <button
@@ -333,269 +412,305 @@ export default function PaymentCalendarPage() {
         </div>
       </div>
 
-      {/* Summary Row */}
+      {/* 4 Summary Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <div className="text-xs text-slate-500">Jami oylik ({summary.totalCount} ta)</div>
-          <div className="text-lg font-bold text-slate-900 mt-1">{formatMoney(summary.totalUzs, 'UZS')}</div>
-          {summary.totalUsd > 0 && (
-            <div className="text-xs font-medium text-slate-600 mt-0.5">+ {formatMoney(summary.totalUsd, 'USD')}</div>
-          )}
-        </div>
-
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <div className="text-xs text-slate-500">To'langan ({summary.paidCount} ta)</div>
-          <div className="text-lg font-bold text-emerald-700 mt-1">{formatMoney(summary.paidUzs, 'UZS')}</div>
-          {summary.paidUsd > 0 && (
-            <div className="text-xs font-medium text-emerald-700 mt-0.5">+ {formatMoney(summary.paidUsd, 'USD')}</div>
-          )}
-        </div>
-
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <div className="text-xs text-slate-500">Qolgan ({summary.unpaidCount} ta)</div>
-          <div className="text-lg font-bold text-slate-900 mt-1">{formatMoney(summary.unpaidUzs, 'UZS')}</div>
-          {summary.unpaidUsd > 0 && (
-            <div className="text-xs font-medium text-slate-600 mt-0.5">+ {formatMoney(summary.unpaidUsd, 'USD')}</div>
-          )}
-        </div>
-
-        <div className={`border rounded-xl p-4 ${summary.overdueCount > 0 ? 'bg-red-50/70 border-red-200' : 'bg-white border-slate-200'}`}>
-          <div className="text-xs text-slate-500">Muddati o'tgan</div>
-          <div className={`text-lg font-bold mt-1 ${summary.overdueCount > 0 ? 'text-red-700' : 'text-slate-900'}`}>
-            {summary.overdueCount} ta
-          </div>
-          <div className="text-xs text-slate-500 mt-0.5">
-            {summary.overdueCount > 0 ? "To'lanmaguncha har kuni eslatiladi" : "Kechikkan to'lov yo'q"}
-          </div>
-        </div>
-      </div>
-
-      {/* Calendar Grid */}
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-        <div className="grid grid-cols-7 border-b border-slate-200 bg-slate-50">
-          {WEEKDAYS_UZ.map((wd) => (
-            <div key={wd} className="py-2 text-center text-xs font-semibold text-slate-600">
-              {wd}
+        <div className="bg-white border border-slate-200 rounded-2xl p-4">
+          <CalendarClock size={18} className="text-slate-600 mb-2" />
+          <div className="text-2xl font-bold text-slate-900">{summary.totalCount}</div>
+          <div className="text-xs text-slate-500 mt-0.5">Oylik majburiy to'lovlar</div>
+          {(summary.totalUzs > 0 || summary.totalUsd > 0) && (
+            <div className="text-xs font-medium text-slate-700 mt-1.5">
+              {summary.totalUzs > 0 ? formatMoney(summary.totalUzs, 'UZS') : ''}
+              {summary.totalUzs > 0 && summary.totalUsd > 0 ? ' · ' : ''}
+              {summary.totalUsd > 0 ? formatMoney(summary.totalUsd, 'USD') : ''}
             </div>
-          ))}
+          )}
         </div>
 
-        {loading && !data ? (
-          <div className="py-16 flex items-center justify-center text-slate-400">
-            <Loader2 className="animate-spin mr-2" size={20} /> Yuklanmoqda...
-          </div>
-        ) : (
-          <div className="grid grid-cols-7 divide-x divide-y divide-slate-200">
-            {calendarCells.map((cell) => {
-              if (cell.empty) {
-                return <div key={cell.key} className="min-h-[92px] bg-slate-50/50" />;
-              }
+        <div className="bg-white border border-slate-200 rounded-2xl p-4">
+          <CheckCircle2 size={18} className="text-emerald-600 mb-2" />
+          <div className="text-2xl font-bold text-emerald-700">{summary.paidCount}</div>
+          <div className="text-xs text-slate-500 mt-0.5">Bajarilgan to'lovlar</div>
+          {(summary.paidUzs > 0 || summary.paidUsd > 0) && (
+            <div className="text-xs font-medium text-emerald-700 mt-1.5">
+              {summary.paidUzs > 0 ? formatMoney(summary.paidUzs, 'UZS') : ''}
+              {summary.paidUzs > 0 && summary.paidUsd > 0 ? ' · ' : ''}
+              {summary.paidUsd > 0 ? formatMoney(summary.paidUsd, 'USD') : ''}
+            </div>
+          )}
+        </div>
 
-              return (
-                <div
-                  key={cell.key}
-                  className={`min-h-[92px] p-1.5 flex flex-col group ${
-                    cell.isToday ? 'bg-teal-50/40' : 'bg-white'
-                  }`}
-                >
-                  <div className="flex items-center justify-between mb-1">
-                    <span
-                      className={`text-xs font-semibold w-6 h-6 flex items-center justify-center rounded-full ${
-                        cell.isToday
-                          ? 'bg-teal-600 text-white'
-                          : 'text-slate-700'
-                      }`}
-                    >
-                      {cell.day}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => openAddModal(cell.day)}
-                      className="opacity-0 group-hover:opacity-100 p-0.5 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-opacity"
-                      title={`${cell.day}-kuniga to'lov qo'shish`}
-                    >
-                      <Plus size={14} />
-                    </button>
-                  </div>
+        <div className="bg-white border border-slate-200 rounded-2xl p-4">
+          <Clock size={18} className="text-amber-600 mb-2" />
+          <div className="text-2xl font-bold text-slate-900">{summary.unpaidCount}</div>
+          <div className="text-xs text-slate-500 mt-0.5">Kutilayotgan to'lovlar</div>
+          {(summary.unpaidUzs > 0 || summary.unpaidUsd > 0) && (
+            <div className="text-xs font-medium text-slate-700 mt-1.5">
+              {summary.unpaidUzs > 0 ? formatMoney(summary.unpaidUzs, 'UZS') : ''}
+              {summary.unpaidUzs > 0 && summary.unpaidUsd > 0 ? ' · ' : ''}
+              {summary.unpaidUsd > 0 ? formatMoney(summary.unpaidUsd, 'USD') : ''}
+            </div>
+          )}
+        </div>
 
-                  <div className="space-y-1 flex-1">
-                    {cell.items.slice(0, MAX_CELL_ITEMS).map((item) => {
-                      const meta = getStatusMeta(item);
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => handleTogglePaid(item)}
-                          disabled={togglingId === item.id}
-                          title={`${item.title} — ${formatMoney(item.amount, item.currency)} (${meta.label}). Bosib holatni o'zgartiring`}
-                          className={`w-full text-left px-1.5 py-1 rounded border text-[11px] leading-tight truncate flex items-center gap-1 transition-colors hover:brightness-95 ${meta.chipClass}`}
-                        >
-                          {item.isPaid && <Check size={11} className="shrink-0" />}
-                          <span className="truncate">{item.title}</span>
-                        </button>
-                      );
-                    })}
-                    {cell.items.length > MAX_CELL_ITEMS && (
-                      <button
-                        type="button"
-                        onClick={() => setSelectedDayNum(cell.day)}
-                        className="w-full text-left px-1.5 py-0.5 text-[11px] font-medium text-teal-700 hover:bg-teal-50 rounded transition-colors"
-                      >
-                        + yana {cell.items.length - MAX_CELL_ITEMS} ta
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
+        <div className={`border rounded-2xl p-4 ${summary.overdueCount > 0 ? 'bg-red-50/70 border-red-200' : 'bg-white border-slate-200'}`}>
+          <AlertTriangle size={18} className={summary.overdueCount > 0 ? 'text-red-600 mb-2' : 'text-red-500/70 mb-2'} />
+          <div className={`text-2xl font-bold ${summary.overdueCount > 0 ? 'text-red-700' : 'text-slate-900'}`}>
+            {summary.overdueCount}
           </div>
-        )}
+          <div className="text-xs text-slate-500 mt-0.5">Kechikkan to'lovlar</div>
+        </div>
       </div>
 
-      {/* Payments List Table */}
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-        <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold text-slate-900">
-            {monthLabel} to'lovlari ro'yxati
-          </h2>
-          <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg text-xs">
-            {[
-              { id: 'all', label: `Barchasi (${summary.totalCount})` },
-              { id: 'unpaid', label: `To'lanmagan (${summary.unpaidCount})` },
-              { id: 'paid', label: `To'langan (${summary.paidCount})` },
-            ].map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setFilterStatus(tab.id)}
-                className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
-                  filterStatus === tab.id
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {tab.label}
-              </button>
+      {/* Main Content: Calendar OR Table */}
+      {viewMode === 'calendar' ? (
+        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+          <div className="grid grid-cols-7 border-b border-slate-200 bg-slate-50">
+            {WEEKDAYS_UZ.map((wd) => (
+              <div key={wd} className="py-2 text-center text-xs font-semibold text-slate-600">
+                {wd}
+              </div>
             ))}
           </div>
-        </div>
 
-        {filteredItems.length === 0 ? (
-          <div className="py-12 text-center text-slate-500">
-            <CalendarDays size={28} className="mx-auto mb-2 text-slate-300" />
-            <p className="text-sm">
-              {summary.totalCount === 0
-                ? "Hali hech qanday oylik to'lov kiritilmagan."
-                : "Bu filtr bo'yicha to'lov yo'q."}
-            </p>
-            {summary.totalCount === 0 && (
-              <button
-                type="button"
-                onClick={() => openAddModal(1)}
-                className="mt-3 text-sm font-medium text-teal-700 hover:underline"
-              >
-                + Birinchi to'lovni qo'shish
-              </button>
-            )}
+          {loading && !data ? (
+            <div className="py-16 flex items-center justify-center text-slate-400">
+              <Loader2 className="animate-spin mr-2" size={20} /> Yuklanmoqda...
+            </div>
+          ) : (
+            <div className="grid grid-cols-7 divide-x divide-y divide-slate-200">
+              {calendarCells.map((cell) => {
+                if (cell.empty) {
+                  return <div key={cell.key} className="min-h-[96px] bg-slate-50/50" />;
+                }
+
+                return (
+                  <div
+                    key={cell.key}
+                    className={`min-h-[96px] p-1.5 flex flex-col group ${
+                      cell.isToday ? 'bg-teal-50/40' : 'bg-white'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-1">
+                      <span
+                        className={`text-xs font-semibold w-6 h-6 flex items-center justify-center rounded-full ${
+                          cell.isToday ? 'bg-teal-600 text-white' : 'text-slate-700'
+                        }`}
+                      >
+                        {cell.day}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => openAddModal(cell.day)}
+                        className="opacity-0 group-hover:opacity-100 p-0.5 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-opacity"
+                        title={`${cell.day}-kuniga to'lov qo'shish`}
+                      >
+                        <Plus size={14} />
+                      </button>
+                    </div>
+
+                    <div className="space-y-1 flex-1">
+                      {cell.items.slice(0, MAX_CELL_ITEMS).map((item) => {
+                        const meta = getStatusMeta(item);
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => setSelectedDayNum(cell.day)}
+                            title={`${item.title}${item.amount > 0 ? ` — ${formatMoney(item.amount, item.currency)}` : ''} (${meta.label})`}
+                            className={`w-full text-left px-1.5 py-1 rounded border text-[11px] leading-tight truncate flex items-center gap-1 transition-colors hover:brightness-95 ${meta.chipClass}`}
+                          >
+                            {item.isPaid && <Check size={11} className="shrink-0" />}
+                            <span className="truncate">{item.title}</span>
+                          </button>
+                        );
+                      })}
+                      {cell.items.length > MAX_CELL_ITEMS && (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedDayNum(cell.day)}
+                          className="w-full text-left px-1.5 py-0.5 text-[11px] font-medium text-teal-700 hover:bg-teal-50 rounded transition-colors"
+                        >
+                          + yana {cell.items.length - MAX_CELL_ITEMS} ta
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+          <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-slate-900">
+              {monthLabel} to'lovlari
+            </h2>
+            <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg text-xs">
+              {[
+                { id: 'all', label: `Barchasi (${summary.totalCount})` },
+                { id: 'unpaid', label: `Kutilayotgan (${summary.unpaidCount})` },
+                { id: 'paid', label: `Bajarilgan (${summary.paidCount})` },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setFilterStatus(tab.id)}
+                  className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
+                    filterStatus === tab.id
+                      ? 'bg-white text-slate-900 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
           </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="bg-slate-50 text-xs text-slate-500 border-b border-slate-200">
-                <tr>
-                  <th className="text-left font-semibold px-4 py-2.5 w-24">Kun</th>
-                  <th className="text-left font-semibold px-4 py-2.5">To'lov nomi</th>
-                  <th className="text-right font-semibold px-4 py-2.5">Summa</th>
-                  <th className="text-left font-semibold px-4 py-2.5">Holat</th>
-                  <th className="text-right font-semibold px-4 py-2.5 w-52">Amal</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredItems.map((item) => {
-                  const meta = getStatusMeta(item);
-                  const busy = togglingId === item.id;
-                  return (
-                    <tr key={item.id} className="hover:bg-slate-50/70">
-                      <td className="px-4 py-3 font-medium text-slate-700 whitespace-nowrap">
-                        Har oy {item.dayOfMonth}-kun
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className={`font-medium ${item.isPaid ? 'text-slate-500 line-through' : 'text-slate-900'}`}>
-                          {item.title}
-                        </div>
-                        {(item.branchName || item.category || item.notes) && (
-                          <div className="text-xs text-slate-500 mt-0.5 flex flex-wrap gap-x-2">
-                            {item.category && <span>{item.category}</span>}
-                            {item.branchName && <span>· {item.branchName}</span>}
-                            {item.notes && <span>· {item.notes}</span>}
+
+          {loading && !data ? (
+            <div className="py-14 flex items-center justify-center text-slate-400">
+              <Loader2 className="animate-spin mr-2" size={20} /> Yuklanmoqda...
+            </div>
+          ) : filteredItems.length === 0 ? (
+            <div className="py-12 text-center text-slate-500">
+              <CalendarDays size={28} className="mx-auto mb-2 text-slate-300" />
+              <p className="text-sm">
+                {summary.totalCount === 0
+                  ? "Hali hech qanday oylik to'lov kiritilmagan."
+                  : "Bu filtr bo'yicha to'lov yo'q."}
+              </p>
+              {summary.totalCount === 0 && (
+                <button
+                  type="button"
+                  onClick={() => openAddModal(1)}
+                  className="mt-3 text-sm font-medium text-teal-700 hover:underline"
+                >
+                  + Birinchi to'lovni qo'shish
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="bg-slate-50 text-xs text-slate-500 border-b border-slate-200">
+                  <tr>
+                    <th className="text-left font-semibold px-4 py-2.5 w-24">Kun</th>
+                    <th className="text-left font-semibold px-4 py-2.5">To'lov nomi</th>
+                    <th className="text-left font-semibold px-4 py-2.5">Firma / Rekvizit</th>
+                    <th className="text-right font-semibold px-4 py-2.5">Summa</th>
+                    <th className="text-left font-semibold px-4 py-2.5">Holat</th>
+                    <th className="text-right font-semibold px-4 py-2.5 w-52">Amal</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredItems.map((item) => {
+                    const meta = getStatusMeta(item);
+                    const busy = togglingId === item.id;
+                    const hasReqs = item.hasBankDetails && (item.bankName || item.bankAccount || item.bankMfo || item.bankInn);
+                    return (
+                      <tr key={item.id} className="hover:bg-slate-50/70">
+                        <td className="px-4 py-3 whitespace-nowrap">
+                          <span className="inline-flex items-center justify-center px-2.5 py-1 rounded-lg bg-slate-100 text-slate-800 font-semibold text-xs">
+                            {item.dayOfMonth}-kun
+                          </span>
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className={`font-medium ${item.isPaid ? 'text-slate-400 line-through' : 'text-slate-900'}`}>
+                            {item.title}
                           </div>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-right font-semibold text-slate-900 whitespace-nowrap">
-                        {formatMoney(item.amount, item.currency)}
-                      </td>
-                      <td className="px-4 py-3 whitespace-nowrap">
-                        <span className={`inline-block px-2 py-0.5 text-xs font-medium rounded-md border ${meta.badgeClass}`}>
-                          {meta.label}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1.5">
-                          {item.isPaid ? (
-                            <button
-                              type="button"
-                              onClick={() => handleTogglePaid(item)}
-                              disabled={busy}
-                              className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 inline-flex items-center gap-1"
-                              title="To'langanlikni bekor qilish"
-                            >
-                              <RotateCcw size={13} />
-                              Bekor qilish
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => handleTogglePaid(item)}
-                              disabled={busy}
-                              className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 inline-flex items-center gap-1"
-                            >
-                              <Check size={14} />
-                              To'ladim
-                            </button>
+                          {(item.category || item.branchName || item.notes) && (
+                            <div className="text-xs text-slate-500 mt-0.5 flex flex-wrap gap-x-2">
+                              {item.category && <span>{item.category}</span>}
+                              {item.branchName && <span>· {item.branchName}</span>}
+                              {item.notes && <span>· {item.notes}</span>}
+                            </div>
                           )}
-                          <button
-                            type="button"
-                            onClick={() => openEditModal(item)}
-                            className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800"
-                            title="Tahrirlash"
-                          >
-                            <Pencil size={15} />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDelete(item)}
-                            className="p-1.5 rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600"
-                            title="O'chirish"
-                          >
-                            <Trash2 size={15} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+                        </td>
+                        <td className="px-4 py-3 text-xs text-slate-600">
+                          {item.payerCompany && (
+                            <div className="font-medium text-slate-700">{item.payerCompany}</div>
+                          )}
+                          {hasReqs ? (
+                            <button
+                              type="button"
+                              onClick={() => setRequisitesItem(item)}
+                              className="mt-0.5 inline-flex items-center gap-1 text-teal-700 hover:underline font-medium"
+                            >
+                              <Landmark size={13} />
+                              Rekvizitlarni ko'rish
+                            </button>
+                          ) : !item.payerCompany ? (
+                            <span className="text-slate-400">—</span>
+                          ) : null}
+                        </td>
+                        <td className="px-4 py-3 text-right font-semibold text-slate-900 whitespace-nowrap">
+                          {item.amount > 0 ? formatMoney(item.amount, item.currency) : <span className="text-slate-400 font-normal">—</span>}
+                        </td>
+                        <td className="px-4 py-3 whitespace-nowrap">
+                          <span className={`inline-block px-2 py-0.5 text-xs font-medium rounded-md border ${meta.badgeClass}`}>
+                            {meta.label}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1.5">
+                            {item.isPaid ? (
+                              <button
+                                type="button"
+                                onClick={() => handleTogglePaid(item)}
+                                disabled={busy}
+                                className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 inline-flex items-center gap-1"
+                                title="To'langanlikni bekor qilish"
+                              >
+                                <RotateCcw size={13} />
+                                Bekor qilish
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => handleTogglePaid(item)}
+                                disabled={busy}
+                                className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 inline-flex items-center gap-1"
+                              >
+                                <Check size={14} />
+                                To'ladim
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(item)}
+                              className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                              title="Tahrirlash"
+                            >
+                              <Pencil size={15} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDelete(item)}
+                              className="p-1.5 rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600"
+                              title="O'chirish"
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Add / Edit Payment Modal */}
       {showFormModal && (
         <ModalPortal>
           <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl border border-slate-200 w-full max-w-md shadow-xl">
-              <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+            <div className="bg-white rounded-2xl border border-slate-200 w-full max-w-lg shadow-xl max-h-[90vh] flex flex-col">
+              <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
                 <h3 className="font-semibold text-slate-900">
                   {editingItem ? "To'lovni tahrirlash" : "Yangi oylik to'lov"}
                 </h3>
@@ -608,13 +723,13 @@ export default function PaymentCalendarPage() {
                 </button>
               </div>
 
-              <form onSubmit={handleSaveForm} className="p-5 space-y-4">
+              <form onSubmit={handleSaveForm} className="p-5 space-y-4 overflow-y-auto">
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">To'lov nomi *</label>
                   <input
                     type="text"
                     required
-                    placeholder="Masalan: Bino ijarasi, Elektr energiya"
+                    placeholder="Masalan: Arenda to'lovlari, Xodimlar maoshi"
                     value={form.title}
                     onChange={(e) => setForm({ ...form, title: e.target.value })}
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:border-teal-500"
@@ -623,10 +738,10 @@ export default function PaymentCalendarPage() {
 
                 <div className="grid grid-cols-3 gap-3">
                   <div className="col-span-2">
-                    <label className="block text-xs font-medium text-slate-700 mb-1">Summa</label>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">Summa (ixtiyoriy)</label>
                     <input
                       type="text"
-                      inputMode="decimal"
+                      inputMode="numeric"
                       placeholder="0"
                       value={form.amount}
                       onChange={(e) => setForm({ ...form, amount: formatNumberInput(e.target.value) })}
@@ -670,47 +785,150 @@ export default function PaymentCalendarPage() {
                   </div>
                 </div>
 
+                {/* Category Dropdown + inline "+" */}
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Filial (ixtiyoriy)</label>
-                  <select
-                    value={form.branchId}
-                    onChange={(e) => setForm({ ...form, branchId: e.target.value })}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:border-teal-500 bg-white"
-                  >
-                    <option value="">Umumiy</option>
-                    {(data?.branches || []).map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.name}
-                      </option>
-                    ))}
-                  </select>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Kategoriya</label>
+                  <div className="flex gap-2">
+                    <select
+                      value={form.category}
+                      onChange={(e) => setForm({ ...form, category: e.target.value })}
+                      className="flex-1 px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:border-teal-500 bg-white"
+                    >
+                      <option value="">Tanlang (ixtiyoriy)</option>
+                      {localCategories.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => setShowNewCatInput((v) => !v)}
+                      className="px-3 py-2 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 flex items-center justify-center"
+                      title="Yangi kategoriya qo'shish"
+                    >
+                      <Plus size={16} />
+                    </button>
+                  </div>
+
+                  {showNewCatInput && (
+                    <div className="flex gap-2 mt-2">
+                      <input
+                        type="text"
+                        placeholder="Yangi kategoriya nomi..."
+                        value={newCatName}
+                        onChange={(e) => setNewCatName(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddCategory();
+                          }
+                        }}
+                        className="flex-1 px-3 py-1.5 text-sm border border-teal-400 rounded-xl focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAddCategory}
+                        disabled={savingCat || !newCatName.trim()}
+                        className="px-3 py-1.5 text-xs font-semibold rounded-xl bg-teal-600 text-white hover:bg-teal-700 disabled:opacity-50"
+                      >
+                        {savingCat ? '...' : "Qo'shish"}
+                      </button>
+                    </div>
+                  )}
                 </div>
 
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Kategoriya (ixtiyoriy)</label>
-                  <div className="flex flex-wrap gap-1.5 mb-1.5">
-                    {CATEGORY_PRESETS.map((cat) => (
-                      <button
-                        key={cat}
-                        type="button"
-                        onClick={() => setForm({ ...form, category: form.category === cat ? '' : cat })}
-                        className={`px-2 py-0.5 text-xs rounded-md border ${
-                          form.category === cat
-                            ? 'bg-teal-50 border-teal-400 text-teal-800 font-medium'
-                            : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
-                        }`}
-                      >
-                        {cat}
-                      </button>
-                    ))}
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">Filial (ixtiyoriy)</label>
+                    <select
+                      value={form.branchId}
+                      onChange={(e) => setForm({ ...form, branchId: e.target.value })}
+                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:border-teal-500 bg-white"
+                    >
+                      <option value="">Umumiy</option>
+                      {(data?.branches || []).map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.name}
+                        </option>
+                      ))}
+                    </select>
                   </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">Qaysi firma orqali to'lanadi</label>
+                    <input
+                      type="text"
+                      placeholder="Masalan: Family Capital MChJ"
+                      value={form.payerCompany}
+                      onChange={(e) => setForm({ ...form, payerCompany: e.target.value })}
+                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:border-teal-500"
+                    />
+                  </div>
+                </div>
+
+                {/* Optional Bank Requisites */}
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={form.hasBankDetails}
+                      onChange={(e) => setForm({ ...form, hasBankDetails: e.target.checked })}
+                      className="w-4 h-4 accent-teal-600"
+                    />
+                    <span className="text-sm font-medium text-slate-800">Bank rekvizitlarini kiritish</span>
+                  </label>
+
+                  {form.hasBankDetails && (
+                    <div className="grid grid-cols-2 gap-2.5 pt-1">
+                      <div className="col-span-2">
+                        <label className="block text-xs text-slate-600 mb-1">Bank nomi</label>
+                        <input
+                          type="text"
+                          placeholder="Masalan: Sanoat Qurilish Banki"
+                          value={form.bankName}
+                          onChange={(e) => setForm({ ...form, bankName: e.target.value })}
+                          className="w-full px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-teal-500"
+                        />
+                      </div>
+                      <div className="col-span-2">
+                        <label className="block text-xs text-slate-600 mb-1">Hisob raqam (H/R)</label>
+                        <input
+                          type="text"
+                          placeholder="2020 8000 ..."
+                          value={form.bankAccount}
+                          onChange={(e) => setForm({ ...form, bankAccount: e.target.value })}
+                          className="w-full px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-teal-500 font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs text-slate-600 mb-1">MFO</label>
+                        <input
+                          type="text"
+                          placeholder="00440"
+                          value={form.bankMfo}
+                          onChange={(e) => setForm({ ...form, bankMfo: e.target.value })}
+                          className="w-full px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-teal-500 font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs text-slate-600 mb-1">INN (STIR)</label>
+                        <input
+                          type="text"
+                          placeholder="300123456"
+                          value={form.bankInn}
+                          onChange={(e) => setForm({ ...form, bankInn: e.target.value })}
+                          className="w-full px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-teal-500 font-mono"
+                        />
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">Izoh (ixtiyoriy)</label>
                   <input
                     type="text"
-                    placeholder="Masalan: Karta raqam yoki shartnoma"
+                    placeholder="Masalan: Shartnoma raqami yoki qo'shimcha ma'lumot"
                     value={form.notes}
                     onChange={(e) => setForm({ ...form, notes: e.target.value })}
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:border-teal-500"
@@ -736,7 +954,65 @@ export default function PaymentCalendarPage() {
         </ModalPortal>
       )}
 
-      {/* Day Payments Modal (when a day has many payments) */}
+      {/* Bank Requisites Modal */}
+      {requisitesItem && (
+        <ModalPortal>
+          <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl border border-slate-200 w-full max-w-md shadow-xl">
+              <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+                <h3 className="font-semibold text-slate-900 truncate pr-2">{requisitesItem.title} — Rekvizitlar</h3>
+                <button
+                  type="button"
+                  onClick={() => setRequisitesItem(null)}
+                  className="p-1 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+              <div className="p-5 space-y-3 text-sm">
+                {[
+                  { label: "To'lovchi firma", value: requisitesItem.payerCompany },
+                  { label: 'Bank nomi', value: requisitesItem.bankName },
+                  { label: 'Hisob raqam (H/R)', value: requisitesItem.bankAccount, mono: true },
+                  { label: 'MFO', value: requisitesItem.bankMfo, mono: true },
+                  { label: 'INN (STIR)', value: requisitesItem.bankInn, mono: true },
+                  { label: 'Izoh', value: requisitesItem.notes },
+                ]
+                  .filter((row) => row.value)
+                  .map((row) => (
+                    <div key={row.label} className="flex items-center justify-between gap-3 py-1.5 border-b border-slate-100 last:border-0">
+                      <div className="min-w-0">
+                        <div className="text-xs text-slate-500">{row.label}</div>
+                        <div className={`font-medium text-slate-900 break-all ${row.mono ? 'font-mono' : ''}`}>
+                          {row.value}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => copyText(row.value, row.label)}
+                        className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 shrink-0"
+                        title="Nusxalash"
+                      >
+                        <Copy size={15} />
+                      </button>
+                    </div>
+                  ))}
+              </div>
+              <div className="px-5 py-3 border-t border-slate-200 flex justify-end bg-slate-50 rounded-b-2xl">
+                <button
+                  type="button"
+                  onClick={() => setRequisitesItem(null)}
+                  className="btn-secondary text-xs py-1.5 px-3"
+                >
+                  Yopish
+                </button>
+              </div>
+            </div>
+          </div>
+        </ModalPortal>
+      )}
+
+      {/* Day Payments Modal (when clicking a day in Calendar view) */}
       {selectedDayNum !== null && (
         <ModalPortal>
           <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
@@ -758,15 +1034,30 @@ export default function PaymentCalendarPage() {
                 {selectedDayItems.map((item) => {
                   const meta = getStatusMeta(item);
                   const busy = togglingId === item.id;
+                  const hasReqs = item.hasBankDetails && (item.bankName || item.bankAccount || item.bankMfo || item.bankInn);
                   return (
                     <div key={item.id} className="py-2.5 flex items-center justify-between gap-3">
                       <div className="min-w-0">
                         <div className={`text-sm font-medium truncate ${item.isPaid ? 'text-slate-400 line-through' : 'text-slate-900'}`}>
                           {item.title}
                         </div>
-                        <div className="text-xs text-slate-500 flex items-center gap-2 mt-0.5">
-                          <span className="font-semibold text-slate-700">{formatMoney(item.amount, item.currency)}</span>
+                        <div className="text-xs text-slate-500 flex flex-wrap items-center gap-2 mt-0.5">
+                          {item.amount > 0 && (
+                            <span className="font-semibold text-slate-700">{formatMoney(item.amount, item.currency)}</span>
+                          )}
                           <span className={`px-1.5 py-0.5 rounded border text-[11px] ${meta.badgeClass}`}>{meta.label}</span>
+                          {hasReqs && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedDayNum(null);
+                                setRequisitesItem(item);
+                              }}
+                              className="text-teal-700 hover:underline font-medium"
+                            >
+                              Rekvizit
+                            </button>
+                          )}
                         </div>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
@@ -827,4 +1118,3 @@ export default function PaymentCalendarPage() {
     </div>
   );
 }
-
