@@ -127,6 +127,7 @@ export default function PaymentCalendarPage() {
     paidCashCurrency: 'UZS',
     paidTransfer: '',
     paidTransferCurrency: 'UZS',
+    usdRate: '',
     paymentStatus: 'paid',
     manualStatus: false,
   });
@@ -318,11 +319,13 @@ export default function PaymentCalendarPage() {
 
   const openPayModal = (item) => {
     setPayModalItem(item);
+    const savedRate = item.usdRate || Number(localStorage.getItem('payment_cal_usd_rate') || 0);
     setPayForm({
       paidCash: item.paidCash > 0 ? formatNumberInput(item.paidCash) : '',
       paidCashCurrency: item.paidCash > 0 ? (item.paidCashCurrency || item.currency || 'UZS') : (item.currency || 'UZS'),
       paidTransfer: item.paidTransfer > 0 ? formatNumberInput(item.paidTransfer) : '',
       paidTransferCurrency: item.paidTransfer > 0 ? (item.paidTransferCurrency || 'UZS') : 'UZS',
+      usdRate: savedRate > 0 ? formatNumberInput(savedRate) : '',
       paymentStatus: item.isPartial ? 'partial' : 'paid',
       manualStatus: false,
     });
@@ -357,6 +360,10 @@ export default function PaymentCalendarPage() {
     try {
       const paidCash = Number(parseNumberInput(payForm.paidCash)) || 0;
       const paidTransfer = Number(parseNumberInput(payForm.paidTransfer)) || 0;
+      const usdRate = Number(parseNumberInput(payForm.usdRate)) || 0;
+      if (usdRate > 0) {
+        localStorage.setItem('payment_cal_usd_rate', String(usdRate));
+      }
       await api.post(`/payment-calendar/${payModalItem.id}/toggle-paid`, {
         monthKey,
         paymentStatus: payForm.paymentStatus,
@@ -365,6 +372,7 @@ export default function PaymentCalendarPage() {
         paidCashCurrency: payForm.paidCashCurrency,
         paidTransfer,
         paidTransferCurrency: payForm.paidTransferCurrency,
+        usdRate: usdRate > 0 ? usdRate : null,
       });
       toast.success(
         payForm.paymentStatus === 'paid'
@@ -1284,71 +1292,124 @@ export default function PaymentCalendarPage() {
               </div>
 
               <form onSubmit={handleSavePay} className="p-5 space-y-4">
-                <div className="space-y-3">
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">Naqd</label>
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        placeholder="0"
-                        value={payForm.paidCash}
-                        onChange={(e) => updatePayField('paidCash', e.target.value)}
-                        className="flex-1 px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:border-teal-500"
-                      />
-                      <select
-                        value={payForm.paidCashCurrency}
-                        onChange={(e) => setPayForm((p) => ({ ...p, paidCashCurrency: e.target.value }))}
-                        className="w-24 px-2.5 py-2 text-sm border border-slate-300 rounded-xl bg-white focus:outline-none focus:border-teal-500 font-medium"
-                      >
-                        <option value="UZS">so'm</option>
-                        <option value="USD">$</option>
-                      </select>
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">Perechisleniya</label>
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        placeholder="0"
-                        value={payForm.paidTransfer}
-                        onChange={(e) => updatePayField('paidTransfer', e.target.value)}
-                        className="flex-1 px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:border-teal-500"
-                      />
-                      <select
-                        value={payForm.paidTransferCurrency}
-                        onChange={(e) => setPayForm((p) => ({ ...p, paidTransferCurrency: e.target.value }))}
-                        className="w-24 px-2.5 py-2 text-sm border border-slate-300 rounded-xl bg-white focus:outline-none focus:border-teal-500 font-medium"
-                      >
-                        <option value="UZS">so'm</option>
-                        <option value="USD">$</option>
-                      </select>
-                    </div>
-                  </div>
-                </div>
-
                 {(() => {
+                  const rate = Number(parseNumberInput(payForm.usdRate)) || 0;
                   const cashAmt = Number(parseNumberInput(payForm.paidCash)) || 0;
                   const trAmt = Number(parseNumberInput(payForm.paidTransfer)) || 0;
+                  const cashUsdEq = payForm.paidCashCurrency === 'UZS' && cashAmt > 0 && rate > 0 ? cashAmt / rate : null;
+                  const trUsdEq = payForm.paidTransferCurrency === 'UZS' && trAmt > 0 && rate > 0 ? trAmt / rate : null;
+
                   let sumUzs = 0;
                   let sumUsd = 0;
                   if (payForm.paidCashCurrency === 'USD') sumUsd += cashAmt;
                   else sumUzs += cashAmt;
                   if (payForm.paidTransferCurrency === 'USD') sumUsd += trAmt;
                   else sumUzs += trAmt;
+
                   const parts = [];
                   if (sumUzs > 0) parts.push(formatMoney(sumUzs, 'UZS'));
                   if (sumUsd > 0) parts.push(formatMoney(sumUsd, 'USD'));
                   const summaryStr = parts.length ? parts.join(' + ') : formatMoney(0, payModalItem.currency);
+                  const totalInUsd = rate > 0 && sumUzs > 0 ? sumUsd + sumUzs / rate : null;
+                  const remainingUsd =
+                    payModalItem.currency === 'USD' && payModalItem.amount > 0 && totalInUsd !== null
+                      ? Math.max(0, payModalItem.amount - totalInUsd)
+                      : null;
+
+                  const fmtUsd = (v) => `$${v.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
                   return (
-                    <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs">
-                      <span className="text-slate-600">
-                        Jami kiritildi: <strong className="text-slate-900">{summaryStr}</strong>
-                      </span>
-                    </div>
+                    <>
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">
+                          $ kursi (1 $ = so'm)
+                        </label>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          placeholder="Masalan: 12 800"
+                          value={payForm.usdRate}
+                          onChange={(e) => setPayForm((p) => ({ ...p, usdRate: formatNumberInput(e.target.value) }))}
+                          className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:border-teal-500"
+                        />
+                      </div>
+
+                      <div className="space-y-3">
+                        <div>
+                          <label className="block text-xs font-medium text-slate-700 mb-1">Naqd</label>
+                          <div className="flex gap-2">
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              placeholder="0"
+                              value={payForm.paidCash}
+                              onChange={(e) => updatePayField('paidCash', e.target.value)}
+                              className="flex-1 px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:border-teal-500"
+                            />
+                            <select
+                              value={payForm.paidCashCurrency}
+                              onChange={(e) => setPayForm((p) => ({ ...p, paidCashCurrency: e.target.value }))}
+                              className="w-24 px-2.5 py-2 text-sm border border-slate-300 rounded-xl bg-white focus:outline-none focus:border-teal-500 font-medium"
+                            >
+                              <option value="UZS">so'm</option>
+                              <option value="USD">$</option>
+                            </select>
+                          </div>
+                          {cashUsdEq !== null && (
+                            <div className="text-xs font-medium text-teal-700 dark:text-teal-400 mt-1">
+                              ≈ {fmtUsd(cashUsdEq)}
+                            </div>
+                          )}
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-medium text-slate-700 mb-1">Perechisleniya</label>
+                          <div className="flex gap-2">
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              placeholder="0"
+                              value={payForm.paidTransfer}
+                              onChange={(e) => updatePayField('paidTransfer', e.target.value)}
+                              className="flex-1 px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:border-teal-500"
+                            />
+                            <select
+                              value={payForm.paidTransferCurrency}
+                              onChange={(e) => setPayForm((p) => ({ ...p, paidTransferCurrency: e.target.value }))}
+                              className="w-24 px-2.5 py-2 text-sm border border-slate-300 rounded-xl bg-white focus:outline-none focus:border-teal-500 font-medium"
+                            >
+                              <option value="UZS">so'm</option>
+                              <option value="USD">$</option>
+                            </select>
+                          </div>
+                          {trUsdEq !== null && (
+                            <div className="text-xs font-medium text-teal-700 dark:text-teal-400 mt-1">
+                              ≈ {fmtUsd(trUsdEq)}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-slate-600">
+                            Jami kiritildi: <strong className="text-slate-900">{summaryStr}</strong>
+                          </span>
+                        </div>
+                        {totalInUsd !== null && (
+                          <div className="flex items-center justify-between gap-2 pt-0.5 border-t border-slate-200/70">
+                            <span className="text-teal-700 dark:text-teal-400 font-semibold">
+                              $ ekvivalenti: ≈ {fmtUsd(totalInUsd)}
+                            </span>
+                            {remainingUsd !== null && remainingUsd > 0 && (
+                              <span className="text-amber-700 dark:text-amber-400 font-medium">
+                                Qoldiq: {fmtUsd(remainingUsd)}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </>
                   );
                 })()}
 

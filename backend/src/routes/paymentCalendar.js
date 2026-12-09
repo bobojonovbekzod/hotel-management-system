@@ -171,6 +171,7 @@ router.get('/', async (req, res) => {
         paidCashCurrency,
         paidTransfer,
         paidTransferCurrency,
+        usdRate: rec?.usdRate ?? null,
         paidAt: rec?.paidAt || null,
         paidAmount: paidTotal,
         status,
@@ -521,6 +522,7 @@ router.post('/:id/toggle-paid', async (req, res) => {
     const paidTransfer = Math.max(0, Number(req.body?.paidTransfer) || 0);
     const paidCashCurrency = req.body?.paidCashCurrency === 'USD' ? 'USD' : 'UZS';
     const paidTransferCurrency = req.body?.paidTransferCurrency === 'USD' ? 'USD' : 'UZS';
+    const parsedUsdRate = Number(req.body?.usdRate) > 0 ? Number(req.body.usdRate) : null;
     const rawStatus = req.body?.paymentStatus;
 
     let paymentStatus = 'unpaid';
@@ -557,6 +559,7 @@ router.post('/:id/toggle-paid', async (req, res) => {
         paidCashCurrency,
         paidTransfer: paymentStatus === 'unpaid' ? 0 : paidTransfer,
         paidTransferCurrency,
+        usdRate: paymentStatus === 'unpaid' ? null : parsedUsdRate,
         paidAt: paymentStatus === 'unpaid' ? null : new Date(),
         paidAmount: paymentStatus === 'unpaid' ? null : paidAmount,
         paidById: paymentStatus === 'unpaid' ? null : req.user.id,
@@ -568,6 +571,7 @@ router.post('/:id/toggle-paid', async (req, res) => {
         paidCashCurrency,
         paidTransfer: paymentStatus === 'unpaid' ? 0 : paidTransfer,
         paidTransferCurrency,
+        usdRate: paymentStatus === 'unpaid' ? null : parsedUsdRate,
         paidAt: paymentStatus === 'unpaid' ? null : new Date(),
         paidAmount: paymentStatus === 'unpaid' ? null : paidAmount,
         paidById: paymentStatus === 'unpaid' ? null : req.user.id,

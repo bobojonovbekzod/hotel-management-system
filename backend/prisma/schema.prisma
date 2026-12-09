@@ -945,6 +945,7 @@ model RecurringPaymentRecord {
   paidCashCurrency        String    @default("UZS") // UZS | USD
   paidTransfer            Float     @default(0)
   paidTransferCurrency    String    @default("UZS") // UZS | USD
+  usdRate                 Float?    // 1 USD = ... UZS (to'lov vaqtidagi kurs)
   paidAt                  DateTime?
   paidAmount              Float?
   paidById                Int?
