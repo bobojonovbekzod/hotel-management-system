@@ -1,5 +1,4 @@
-import { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { useState, useEffect, useMemo } from 'react';
 import {
   AreaChart, Area, PieChart, Pie, Cell,
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend
@@ -8,7 +7,7 @@ import api from '../../lib/api';
 import { useAuth } from '../../contexts/AuthContext';
 import toast from 'react-hot-toast';
 import { format } from 'date-fns';
-import { DollarSign, TrendingUp, LogOut, CheckCircle, Clock, Building2, ClipboardList, Wallet, Smartphone, CreditCard, ArrowUp, ArrowDown, ArrowUpDown, ArrowRightLeft, Landmark, CalendarClock, AlertTriangle, ArrowRight } from 'lucide-react';
+import { DollarSign, TrendingUp, LogOut, CheckCircle, Clock, Building2, ClipboardList, Wallet, Smartphone, CreditCard, ArrowUp, ArrowDown, ArrowUpDown, ArrowRightLeft, Landmark, ChevronRight } from 'lucide-react';
 import ActiveIssuesBar from '../../components/admin/ActiveIssuesBar';
 
 export default function OwnerDashboard() {
@@ -23,21 +22,11 @@ export default function OwnerDashboard() {
   const [endDate, setEndDate] = useState('');
   const [shiftPage, setShiftPage] = useState(1);
   const [sortConfig, setSortConfig] = useState({ key: null, direction: 'desc' });
-  const [paymentCalSummary, setPaymentCalSummary] = useState(null);
+  const [kommunalExpanded, setKommunalExpanded] = useState(false);
 
   useEffect(() => {
     fetchBranches();
   }, []);
-
-  useEffect(() => {
-    if (user?.role !== 'owner') return;
-    const mk = `${year}-${String(month).padStart(2, '0')}`;
-    api.get('/payment-calendar', { params: { month: mk } })
-      .then((res) => {
-        if (res.data?.success) setPaymentCalSummary(res.data.data.summary);
-      })
-      .catch(() => {});
-  }, [user?.role, year, month]);
 
   useEffect(() => {
     setShiftPage(1);
@@ -75,6 +64,57 @@ export default function OwnerDashboard() {
   };
 
   const ov = data?.overview;
+
+  const isKommunalExpenseName = (name) => {
+    const lower = (name || '').toLowerCase();
+    return (
+      lower.includes('kommunal') ||
+      lower.includes('elektr') ||
+      lower.includes('gaz') ||
+      lower.includes('issiqlik') ||
+      lower.includes('suv') ||
+      lower.includes('chiqindi') ||
+      lower.includes('musor') ||
+      lower.includes('musr')
+    );
+  };
+
+  const groupedExpensesByCategory = useMemo(() => {
+    const raw = data?.expensesByCategory || [];
+    const regular = [];
+    const kommunalDetails = [];
+    let kommunalTotal = 0;
+
+    for (const ec of raw) {
+      const amt = Number(ec?._sum?.amount || 0);
+      if (isKommunalExpenseName(ec.category)) {
+        kommunalTotal += amt;
+        const isGeneric = (ec.category || '').toLowerCase().trim() === "kommunal to'lovlar";
+        kommunalDetails.push({
+          category: isGeneric ? 'Kommunal (umumiy)' : ec.category,
+          amount: amt,
+        });
+      } else {
+        regular.push({
+          category: ec.category,
+          amount: amt,
+          isKommunalGroup: false,
+        });
+      }
+    }
+
+    if (kommunalDetails.length > 0) {
+      kommunalDetails.sort((a, b) => b.amount - a.amount);
+      regular.push({
+        category: "Kommunal to'lovlar",
+        amount: kommunalTotal,
+        isKommunalGroup: true,
+        details: kommunalDetails,
+      });
+    }
+
+    return regular.sort((a, b) => b.amount - a.amount);
+  }, [data?.expensesByCategory]);
 
   const shiftReports = data?.shiftReports || [];
   const itemsPerPage = 10;
@@ -318,43 +358,6 @@ export default function OwnerDashboard() {
         })}
       </div>
 
-      {/* Payment Calendar Summary (Owner only) */}
-      {user?.role === 'owner' && paymentCalSummary && (
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5">
-          <div className="flex items-center justify-between gap-2 mb-3">
-            <h3 className="text-sm font-bold text-slate-900">To'lov kalendari ({months[month - 1]} {year})</h3>
-            <Link
-              to="/owner/payment-calendar"
-              className="text-xs font-semibold text-teal-700 hover:underline inline-flex items-center gap-1"
-            >
-              Kalendarga o'tish <ArrowRight size={13} />
-            </Link>
-          </div>
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <Link to="/owner/payment-calendar" className="bg-slate-50 hover:bg-slate-100/80 border border-slate-200/80 rounded-xl p-3.5 transition-colors">
-              <CalendarClock size={17} className="text-slate-600 mb-1.5" />
-              <div className="text-2xl font-bold text-slate-900">{paymentCalSummary.totalCount}</div>
-              <div className="text-xs text-slate-500 mt-0.5">Oylik majburiy to'lovlar</div>
-            </Link>
-            <Link to="/owner/payment-calendar" className="bg-slate-50 hover:bg-slate-100/80 border border-slate-200/80 rounded-xl p-3.5 transition-colors">
-              <CheckCircle size={17} className="text-emerald-600 mb-1.5" />
-              <div className="text-2xl font-bold text-emerald-700">{paymentCalSummary.paidCount}</div>
-              <div className="text-xs text-slate-500 mt-0.5">Bajarilgan to'lovlar</div>
-            </Link>
-            <Link to="/owner/payment-calendar" className="bg-slate-50 hover:bg-slate-100/80 border border-slate-200/80 rounded-xl p-3.5 transition-colors">
-              <Clock size={17} className="text-amber-600 mb-1.5" />
-              <div className="text-2xl font-bold text-slate-900">{paymentCalSummary.unpaidCount}</div>
-              <div className="text-xs text-slate-500 mt-0.5">Kutilayotgan to'lovlar</div>
-            </Link>
-            <Link to="/owner/payment-calendar" className={`border rounded-xl p-3.5 transition-colors ${paymentCalSummary.overdueCount > 0 ? 'bg-red-50/80 hover:bg-red-50 border-red-200' : 'bg-slate-50 hover:bg-slate-100/80 border-slate-200/80'}`}>
-              <AlertTriangle size={17} className="text-red-600 mb-1.5" />
-              <div className={`text-2xl font-bold ${paymentCalSummary.overdueCount > 0 ? 'text-red-700' : 'text-slate-900'}`}>{paymentCalSummary.overdueCount}</div>
-              <div className="text-xs text-slate-500 mt-0.5">Kechikkan to'lovlar</div>
-            </Link>
-          </div>
-        </div>
-      )}
-
       {/* Today stats */}
       {user?.role === 'admin' && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6">
@@ -512,13 +515,54 @@ export default function OwnerDashboard() {
                 <LogOut size={20} className="text-red-500" /> Xarajatlar toifasi bo'yicha
               </h3>
               <div className="space-y-2.5">
-                {data?.expensesByCategory?.map((ec, idx) => (
-                  <div key={idx} className="flex items-center justify-between p-3 bg-slate-50 rounded-xl border border-slate-100">
-                    <span className="font-medium text-slate-800 capitalize text-sm">{ec.category}</span>
-                    <span className="font-bold text-red-600 text-sm">−{ec._sum.amount?.toLocaleString() || 0} so'm</span>
-                  </div>
-                ))}
-                {(!data?.expensesByCategory || data.expensesByCategory.length === 0) && (
+                {groupedExpensesByCategory.map((ec, idx) =>
+                  ec.isKommunalGroup ? (
+                    <div key="kommunal-group" className="rounded-xl border border-slate-200 bg-slate-50 overflow-hidden">
+                      <button
+                        type="button"
+                        onClick={() => setKommunalExpanded((prev) => !prev)}
+                        className="w-full flex items-center justify-between p-3 hover:bg-slate-100/80 transition-colors text-left"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <ChevronRight
+                            size={16}
+                            className={`text-slate-500 shrink-0 transition-transform duration-200 ${
+                              kommunalExpanded ? 'rotate-90 text-slate-800' : ''
+                            }`}
+                          />
+                          <span className="font-semibold text-slate-800 text-sm">{ec.category}</span>
+                          <span className="text-[11px] font-medium px-1.5 py-0.5 rounded-md bg-white border border-slate-200 text-slate-500">
+                            {ec.details.length} ta
+                          </span>
+                        </div>
+                        <span className="font-bold text-red-600 text-sm shrink-0">
+                          −{ec.amount.toLocaleString()} so'm
+                        </span>
+                      </button>
+                      {kommunalExpanded && (
+                        <div className="px-3 pb-2.5 pt-1 space-y-1.5 border-t border-slate-200/80 bg-white/70">
+                          {ec.details.map((sub, sIdx) => (
+                            <div
+                              key={sIdx}
+                              className="flex items-center justify-between pl-5 pr-1 py-1 text-xs"
+                            >
+                              <span className="text-slate-700 font-medium">{sub.category}</span>
+                              <span className="font-semibold text-red-600">
+                                −{sub.amount.toLocaleString()} so'm
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div key={idx} className="flex items-center justify-between p-3 bg-slate-50 rounded-xl border border-slate-100">
+                      <span className="font-medium text-slate-800 capitalize text-sm">{ec.category}</span>
+                      <span className="font-bold text-red-600 text-sm">−{ec.amount.toLocaleString()} so'm</span>
+                    </div>
+                  )
+                )}
+                {groupedExpensesByCategory.length === 0 && (
                   <p className="text-slate-600 text-center py-4">Ma'lumot yo'q</p>
                 )}
               </div>

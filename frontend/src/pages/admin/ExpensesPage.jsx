@@ -120,6 +120,7 @@ export default function ExpensesPage() {
   // Custom Category Tree Dropdown State
   const [categoryDropdownOpen, setCategoryDropdownOpen] = useState(false);
   const [taxTreeOpen, setTaxTreeOpen] = useState(false);
+  const [kommunalTreeOpen, setKommunalTreeOpen] = useState(false);
   const categoryDropdownRef = useRef(null);
 
   useEffect(() => {
@@ -135,6 +136,24 @@ export default function ExpensesPage() {
   const isTaxCategory = (name) => {
     const lower = (name || '').toLowerCase();
     return lower.includes('soliq') || lower.includes('solig') || lower.includes('inps');
+  };
+
+  const isKommunalSubCategory = (name) => {
+    const lower = (name || '').toLowerCase();
+    return (
+      lower.includes('elektr') ||
+      lower.includes('gaz') ||
+      lower.includes('issiqlik') ||
+      lower.includes('suv') ||
+      lower.includes('chiqindi') ||
+      lower.includes('musor') ||
+      lower.includes('musr')
+    );
+  };
+
+  const isGenericKommunalCategory = (name) => {
+    const lower = (name || '').toLowerCase().trim();
+    return lower === "kommunal to'lovlar" || lower === 'kommunal';
   };
 
   // Modal oynada ko'rsatiladigan turkumlar (Filial va Kompaniya alohida!)
@@ -154,18 +173,23 @@ export default function ExpensesPage() {
     }
   }, [categories, activeTab]);
 
-  // Soliq xarajatlarini alohida tree guruhga ajratish
-  const { regularCategories, taxCategories } = useMemo(() => {
+  // Soliq va Kommunal xarajatlarini alohida tree guruhlarga ajratish
+  const { regularCategories, taxCategories, kommunalCategories } = useMemo(() => {
     const regular = [];
     const tax = [];
+    const kommunal = [];
     modalCategories.forEach(c => {
       if (isTaxCategory(c.name)) {
         tax.push(c);
+      } else if (isKommunalSubCategory(c.name)) {
+        kommunal.push(c);
+      } else if (isGenericKommunalCategory(c.name)) {
+        // Admin/direktorlar adashib umumiy "Kommunal to'lovlar" ni tanlamasligi uchun yashiriladi
       } else {
         regular.push(c);
       }
     });
-    return { regularCategories: regular, taxCategories: tax };
+    return { regularCategories: regular, taxCategories: tax, kommunalCategories: kommunal };
   }, [modalCategories]);
 
   const selectedCategoryObj = useMemo(() => {
@@ -176,6 +200,9 @@ export default function ExpensesPage() {
     if (!selectedCategoryObj) return null;
     if (isTaxCategory(selectedCategoryObj.name)) {
       return `Soliq xarajatlari → ${selectedCategoryObj.name}`;
+    }
+    if (isKommunalSubCategory(selectedCategoryObj.name)) {
+      return `Kommunal to'lovlar → ${selectedCategoryObj.name}`;
     }
     return selectedCategoryObj.name;
   }, [selectedCategoryObj]);
@@ -192,6 +219,7 @@ export default function ExpensesPage() {
     setEditingExpense(null);
     setCategoryDropdownOpen(false);
     setTaxTreeOpen(false);
+    setKommunalTreeOpen(false);
     setForm({
       categoryId: '',
       branchId: selectedBranch && selectedBranch !== 'all' ? selectedBranch : '',
@@ -1854,6 +1882,60 @@ export default function ExpensesPage() {
                         </button>
                       );
                     })}
+
+                    {/* Kommunal Categories Tree (Gaz, Elektr, Suv, Chiqindi) */}
+                    {kommunalCategories.length > 0 && (
+                      <div className="border-t border-slate-100 mt-1 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setKommunalTreeOpen(prev => !prev)}
+                          className={`w-full px-3.5 py-2 text-sm transition-colors flex items-center justify-between font-semibold cursor-pointer select-none text-left rounded-lg active:bg-slate-200 ${
+                            selectedCategoryObj && isKommunalSubCategory(selectedCategoryObj.name)
+                              ? 'bg-teal-50 text-teal-900 font-bold'
+                              : 'text-slate-800 hover:bg-slate-100'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2">
+                            <span>Kommunal to'lovlar</span>
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500">
+                              {kommunalCategories.length} ta tur
+                            </span>
+                          </div>
+                          <ChevronRight
+                            size={16}
+                            className={`text-slate-400 transition-transform duration-200 ${
+                              kommunalTreeOpen ? 'rotate-90 text-teal-600' : ''
+                            }`}
+                          />
+                        </button>
+
+                        {kommunalTreeOpen && (
+                          <div className="ml-5 pl-3 py-1 space-y-0.5 border-l-2 border-teal-200 bg-slate-50/70 rounded-r-lg my-1 mr-2">
+                            {kommunalCategories.map(sub => {
+                              const isSubSelected = String(form.categoryId) === String(sub.id);
+                              return (
+                                <button
+                                  key={sub.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setForm({ ...form, categoryId: String(sub.id) });
+                                    setCategoryDropdownOpen(false);
+                                  }}
+                                  className={`w-full text-left px-3 py-1.5 text-xs rounded-md transition-colors flex items-center justify-between ${
+                                    isSubSelected
+                                      ? 'bg-teal-600 text-white font-bold shadow-sm'
+                                      : 'text-slate-700 hover:bg-teal-50 hover:text-teal-900 font-medium'
+                                  }`}
+                                >
+                                  <span>{sub.name}</span>
+                                  {isSubSelected && <Check size={14} className="text-white shrink-0" />}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                     {/* Tax Categories Tree (Root 'Soliq xarajatlari' that expands only on click/press) */}
                     {taxCategories.length > 0 && (
