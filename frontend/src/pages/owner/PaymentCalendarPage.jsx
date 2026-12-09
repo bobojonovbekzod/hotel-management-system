@@ -52,42 +52,42 @@ function getStatusMeta(item) {
   if (item.isPaid) {
     return {
       label: "To'langan",
-      badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-      chipClass: 'bg-emerald-50 text-emerald-800 border-emerald-200 line-through opacity-80',
+      badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800/60',
+      chipClass: 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800/60 line-through opacity-80',
     };
   }
   if (item.isPartial) {
     return {
       label: "Qisman to'langan",
-      badgeClass: 'bg-blue-50 text-blue-700 border-blue-200',
-      chipClass: 'bg-blue-50 text-blue-800 border-blue-300 font-medium',
+      badgeClass: 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800/60',
+      chipClass: 'bg-blue-50 text-blue-800 border-blue-300 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800/60 font-medium',
     };
   }
   if (item.daysLeft < 0) {
     return {
       label: `${Math.abs(item.daysLeft)} kun kechikdi`,
-      badgeClass: 'bg-red-50 text-red-700 border-red-200',
-      chipClass: 'bg-red-50 text-red-800 border-red-300 font-medium',
+      badgeClass: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800/60',
+      chipClass: 'bg-rose-50 text-rose-800 border-rose-300 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800/60 font-medium',
     };
   }
   if (item.daysLeft === 0) {
     return {
       label: "Bugun to'lang",
-      badgeClass: 'bg-red-50 text-red-700 border-red-200',
-      chipClass: 'bg-red-100 text-red-900 border-red-300 font-semibold',
+      badgeClass: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800/60',
+      chipClass: 'bg-rose-100 text-rose-900 border-rose-300 dark:bg-rose-950/80 dark:text-rose-200 dark:border-rose-700 font-semibold',
     };
   }
   if (item.daysLeft <= 3) {
     return {
       label: `${item.daysLeft} kun qoldi`,
-      badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
-      chipClass: 'bg-amber-50 text-amber-900 border-amber-300',
+      badgeClass: 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800/60',
+      chipClass: 'bg-amber-50 text-amber-900 border-amber-300 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800/60',
     };
   }
   return {
     label: `${item.daysLeft} kun qoldi`,
-    badgeClass: 'bg-slate-100 text-slate-700 border-slate-200',
-    chipClass: 'bg-slate-50 text-slate-800 border-slate-200',
+    badgeClass: 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700',
+    chipClass: 'bg-slate-50 text-slate-800 border-slate-200 dark:bg-slate-800/80 dark:text-slate-200 dark:border-slate-700',
   };
 }
 
@@ -496,14 +496,22 @@ export default function PaymentCalendarPage() {
         </div>
       </div>
 
-      {/* 4 Summary Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="bg-white border border-slate-200 rounded-2xl p-4">
-          <CalendarClock size={18} className="text-slate-600 mb-2" />
-          <div className="text-2xl font-bold text-slate-900">{summary.totalCount}</div>
-          <div className="text-xs text-slate-500 mt-0.5">Oylik majburiy to'lovlar</div>
+      {/* 4 Summary Cards — Dashboard gradient uslubida (Light & Dark mode) */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div
+          className="rounded-2xl p-4 text-white transition-transform duration-200 hover:-translate-y-0.5"
+          style={{
+            background: 'linear-gradient(135deg, #2563eb 0%, #3b82f6 100%)',
+            boxShadow: '0 8px 24px rgba(37, 99, 235, 0.25)',
+          }}
+        >
+          <div className="w-8 h-8 rounded-xl bg-white/20 flex items-center justify-center mb-2.5">
+            <CalendarClock size={18} className="text-white" />
+          </div>
+          <div className="text-2xl font-bold text-white leading-tight">{summary.totalCount}</div>
+          <div className="text-xs font-medium text-white/90 mt-0.5">Oylik majburiy to'lovlar</div>
           {(summary.totalUzs > 0 || summary.totalUsd > 0) && (
-            <div className="text-xs font-medium text-slate-700 mt-1.5">
+            <div className="text-xs font-semibold text-white/95 mt-1.5">
               {summary.totalUzs > 0 ? formatMoney(summary.totalUzs, 'UZS') : ''}
               {summary.totalUzs > 0 && summary.totalUsd > 0 ? ' · ' : ''}
               {summary.totalUsd > 0 ? formatMoney(summary.totalUsd, 'USD') : ''}
@@ -511,12 +519,20 @@ export default function PaymentCalendarPage() {
           )}
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-2xl p-4">
-          <CheckCircle2 size={18} className="text-emerald-600 mb-2" />
-          <div className="text-2xl font-bold text-emerald-700">{summary.paidCount}</div>
-          <div className="text-xs text-slate-500 mt-0.5">Bajarilgan to'lovlar</div>
+        <div
+          className="rounded-2xl p-4 text-white transition-transform duration-200 hover:-translate-y-0.5"
+          style={{
+            background: 'linear-gradient(135deg, #059669 0%, #10b981 100%)',
+            boxShadow: '0 8px 24px rgba(16, 185, 129, 0.25)',
+          }}
+        >
+          <div className="w-8 h-8 rounded-xl bg-white/20 flex items-center justify-center mb-2.5">
+            <CheckCircle2 size={18} className="text-white" />
+          </div>
+          <div className="text-2xl font-bold text-white leading-tight">{summary.paidCount}</div>
+          <div className="text-xs font-medium text-white/90 mt-0.5">Bajarilgan to'lovlar</div>
           {(summary.paidUzs > 0 || summary.paidUsd > 0) && (
-            <div className="text-xs font-medium text-emerald-700 mt-1.5">
+            <div className="text-xs font-semibold text-white/95 mt-1.5">
               {summary.paidUzs > 0 ? formatMoney(summary.paidUzs, 'UZS') : ''}
               {summary.paidUzs > 0 && summary.paidUsd > 0 ? ' · ' : ''}
               {summary.paidUsd > 0 ? formatMoney(summary.paidUsd, 'USD') : ''}
@@ -524,12 +540,20 @@ export default function PaymentCalendarPage() {
           )}
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-2xl p-4">
-          <Clock size={18} className="text-amber-600 mb-2" />
-          <div className="text-2xl font-bold text-slate-900">{summary.unpaidCount}</div>
-          <div className="text-xs text-slate-500 mt-0.5">Kutilayotgan to'lovlar</div>
+        <div
+          className="rounded-2xl p-4 text-white transition-transform duration-200 hover:-translate-y-0.5"
+          style={{
+            background: 'linear-gradient(135deg, #d97706 0%, #f59e0b 100%)',
+            boxShadow: '0 8px 24px rgba(245, 158, 11, 0.25)',
+          }}
+        >
+          <div className="w-8 h-8 rounded-xl bg-white/20 flex items-center justify-center mb-2.5">
+            <Clock size={18} className="text-white" />
+          </div>
+          <div className="text-2xl font-bold text-white leading-tight">{summary.unpaidCount}</div>
+          <div className="text-xs font-medium text-white/90 mt-0.5">Kutilayotgan to'lovlar</div>
           {(summary.unpaidUzs > 0 || summary.unpaidUsd > 0) && (
-            <div className="text-xs font-medium text-slate-700 mt-1.5">
+            <div className="text-xs font-semibold text-white/95 mt-1.5">
               {summary.unpaidUzs > 0 ? formatMoney(summary.unpaidUzs, 'UZS') : ''}
               {summary.unpaidUzs > 0 && summary.unpaidUsd > 0 ? ' · ' : ''}
               {summary.unpaidUsd > 0 ? formatMoney(summary.unpaidUsd, 'USD') : ''}
@@ -537,12 +561,18 @@ export default function PaymentCalendarPage() {
           )}
         </div>
 
-        <div className={`border rounded-2xl p-4 ${summary.overdueCount > 0 ? 'bg-red-50/70 border-red-200' : 'bg-white border-slate-200'}`}>
-          <AlertTriangle size={18} className={summary.overdueCount > 0 ? 'text-red-600 mb-2' : 'text-red-500/70 mb-2'} />
-          <div className={`text-2xl font-bold ${summary.overdueCount > 0 ? 'text-red-700' : 'text-slate-900'}`}>
-            {summary.overdueCount}
+        <div
+          className="rounded-2xl p-4 text-white transition-transform duration-200 hover:-translate-y-0.5"
+          style={{
+            background: 'linear-gradient(135deg, #eb3349 0%, #f45c43 100%)',
+            boxShadow: '0 8px 24px rgba(235, 51, 73, 0.25)',
+          }}
+        >
+          <div className="w-8 h-8 rounded-xl bg-white/20 flex items-center justify-center mb-2.5">
+            <AlertTriangle size={18} className="text-white" />
           </div>
-          <div className="text-xs text-slate-500 mt-0.5">Kechikkan to'lovlar</div>
+          <div className="text-2xl font-bold text-white leading-tight">{summary.overdueCount}</div>
+          <div className="text-xs font-medium text-white/90 mt-0.5">Kechikkan to'lovlar</div>
         </div>
       </div>
 
@@ -572,7 +602,7 @@ export default function PaymentCalendarPage() {
                   <div
                     key={cell.key}
                     className={`min-h-[96px] p-1.5 flex flex-col group ${
-                      cell.isToday ? 'bg-teal-50/40' : 'bg-white'
+                      cell.isToday ? 'bg-teal-50/40 dark:bg-teal-950/30' : 'bg-white'
                     }`}
                   >
                     <div className="flex items-center justify-between mb-1">
@@ -721,7 +751,7 @@ export default function PaymentCalendarPage() {
                             <button
                               type="button"
                               onClick={() => setRequisitesItem(item)}
-                              className="mt-0.5 inline-flex items-center gap-1 text-teal-700 hover:underline font-medium"
+                              className="mt-0.5 inline-flex items-center gap-1 text-teal-700 dark:text-teal-400 hover:underline font-medium"
                             >
                               <Landmark size={13} />
                               Rekvizitlarni ko'rish
