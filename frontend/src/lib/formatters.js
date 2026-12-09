@@ -1,29 +1,24 @@
 /**
- * Raqamlarni probel bilan formatlash (masalan 1 200 000 yoki 1 200.5)
+ * Raqamlarni probel bilan formatlash (masalan: 1 200 000).
+ * Faqat raqamlar (0-9) qabul qilinadi — harf, nuqta, vergul va boshqa belgilar tozalanadi.
  */
 export const formatNumberInput = (value) => {
   if (value === '' || value === null || value === undefined) return '';
-  
-  // Raqam bo'lmagan barcha narsalarni olib tashlaymiz (faqat raqam, nuqta va minus qoladi)
-  let cleanStr = value.toString().replace(/[^\d.-]/g, '');
-  
-  if (!cleanStr) return '';
 
-  // Nuqta bilan ajratamiz (kasr qismi uchun)
-  const parts = cleanStr.split('.');
-  
-  // Butun qismini 3 tadan probel bilan ajratamiz
-  parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, " ");
-  
-  // Agar nuqta yozilgan bo'lsa uni ham qo'shib qaytaramiz
-  return parts.join('.');
+  const digits = value.toString().replace(/\D/g, '');
+  if (!digits) return '';
+
+  // Oldidagi ortiqcha nollarni olib tashlash (faqat "0" bo'lsa qoladi)
+  const normalized = digits.replace(/^0+(?=\d)/, '');
+
+  return normalized.replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 };
 
 /**
- * Formatlangan raqamdan probellarni olib tashlab, sof raqam ko'rinishiga qaytarish
- * (Ma'lumotlar bazasiga saqlash uchun)
+ * Formatlangan raqamdan faqat raqamlarni ajratib olish (bazaga saqlash uchun).
+ * Nuqta, vergul, harf, probel va maxsus belgilarni olib tashlaydi.
  */
 export const parseNumberInput = (value) => {
   if (value === '' || value === null || value === undefined) return '';
-  return value.toString().replace(/\s/g, '');
+  return value.toString().replace(/\D/g, '');
 };
