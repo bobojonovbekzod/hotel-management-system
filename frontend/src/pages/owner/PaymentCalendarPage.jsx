@@ -1505,7 +1505,7 @@ export default function PaymentCalendarPage() {
                       }}
                       className="text-xs font-medium text-red-600 hover:underline"
                     >
-                      Bekor qilish
+                      To'lovni bekor qilish
                     </button>
                   ) : (
                     <span />
