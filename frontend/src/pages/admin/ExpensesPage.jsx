@@ -57,7 +57,14 @@ const CATEGORY_COLORS = [
 ];
 
 const BRANCH_ONLY_KEYWORDS = ['oziq', 'tozalik', 'telekom', 'remont', 'pastel', 'kunlik', 'nonushta', 'gigenik', 'gigiyena', 'inkassatsiya'];
-const COMPANY_ONLY_KEYWORDS = ['soliq', 'solig', 'inps', 'marketing', 'reklama', 'bosh ofis', 'it va server', 'server'];
+const COMPANY_ONLY_KEYWORDS = [
+  'soliq', 'solig', 'inps', 'qqs', 'ндс',
+  'marketing', 'reklama',
+  'bosh ofis', 'it va server', 'server',
+  'buxgalteriya', 'бухгалтерия',
+  "qo'riqlash", 'охраны',
+  'turistik', 'тур. сбор', 'turizm',
+];
 
 export default function ExpensesPage() {
 
@@ -156,22 +163,16 @@ export default function ExpensesPage() {
     return lower === "kommunal to'lovlar" || lower === 'kommunal';
   };
 
-  // Modal oynada ko'rsatiladigan turkumlar (Filial va Kompaniya alohida!)
+  // Modal oynada ko'rsatiladigan turkumlar: Ownerga hammasi, Admin/Direktorga faqat filialga tegishli turkumlar
   const modalCategories = useMemo(() => {
-    if (activeTab === 'company' || activeTab === 'marketing_roi') {
-      // Boshqaruv Kompaniyasida: Faqat kompaniyaga tegishli turkumlar (Filial operatsion turkumlari chiqarilmaydi!)
-      return categories.filter(c => {
-        const lower = c.name.toLowerCase();
-        return !BRANCH_ONLY_KEYWORDS.some(kw => lower.includes(kw));
-      });
-    } else {
-      // Filiallar xarajatlarida: Soliq, marketing va bosh ofis turkumlari chiqarilmaydi!
-      return categories.filter(c => {
-        const lower = c.name.toLowerCase();
-        return !COMPANY_ONLY_KEYWORDS.some(kw => lower.includes(kw));
-      });
+    if (isOwner) {
+      return categories;
     }
-  }, [categories, activeTab]);
+    return categories.filter(c => {
+      const lower = c.name.toLowerCase();
+      return !COMPANY_ONLY_KEYWORDS.some(kw => lower.includes(kw));
+    });
+  }, [categories, isOwner]);
 
   // Soliq va Kommunal xarajatlarini alohida tree guruhlarga ajratish
   const { regularCategories, taxCategories, kommunalCategories } = useMemo(() => {
@@ -207,13 +208,14 @@ export default function ExpensesPage() {
     return selectedCategoryObj.name;
   }, [selectedCategoryObj]);
 
-  // Filial xarajatlari sahifasidagi kategoriya filtri (Soliq va Marketing u yerda ko'rinmaydi)
+  // Filial xarajatlari sahifasidagi kategoriya filtri: Ownerga hammasi, Admin/Direktorga ruxsat etilganlar
   const branchFilterCategories = useMemo(() => {
+    if (isOwner) return categories;
     return categories.filter(c => {
       const lower = c.name.toLowerCase();
       return !COMPANY_ONLY_KEYWORDS.some(kw => lower.includes(kw));
     });
-  }, [categories]);
+  }, [categories, isOwner]);
 
   const handleOpenAdd = () => {
     setEditingExpense(null);
