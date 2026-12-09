@@ -79,8 +79,10 @@ router.get('/', async (req, res) => {
     let overdueCount = 0;
     let totalUzs = 0;
     let paidUzs = 0;
+    let overdueUzs = 0;
     let totalUsd = 0;
     let paidUsd = 0;
+    let overdueUsd = 0;
 
     const items = payments.map((p) => {
       const rec = recordMap.get(p.id);
@@ -116,6 +118,16 @@ router.get('/', async (req, res) => {
         totalUsd += amt;
       } else {
         totalUzs += amt;
+      }
+
+      if (!isPaid && daysLeft < 0 && amt > 0) {
+        if (p.currency === 'USD') {
+          const sameCurPaid = (paidCashCurrency === 'USD' ? paidCash : 0) + (paidTransferCurrency === 'USD' ? paidTransfer : 0);
+          overdueUsd += Math.max(0, amt - sameCurPaid);
+        } else {
+          const sameCurPaid = (paidCashCurrency !== 'USD' ? paidCash : 0) + (paidTransferCurrency !== 'USD' ? paidTransfer : 0);
+          overdueUzs += Math.max(0, amt - sameCurPaid);
+        }
       }
 
       if (paidCash > 0 || paidTransfer > 0) {
@@ -189,9 +201,11 @@ router.get('/', async (req, res) => {
           totalUzs,
           paidUzs,
           unpaidUzs: Math.max(0, totalUzs - paidUzs),
+          overdueUzs,
           totalUsd,
           paidUsd,
           unpaidUsd: Math.max(0, totalUsd - paidUsd),
+          overdueUsd,
         },
         settings: {
           enabled: setting ? setting.enabled : true,

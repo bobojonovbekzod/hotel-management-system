@@ -573,6 +573,13 @@ export default function PaymentCalendarPage() {
           </div>
           <div className="text-2xl font-bold text-white leading-tight">{summary.overdueCount}</div>
           <div className="text-xs font-medium text-white/90 mt-0.5">Kechikkan to'lovlar</div>
+          {(summary.overdueUzs > 0 || summary.overdueUsd > 0) && (
+            <div className="text-xs font-semibold text-white/95 mt-1.5">
+              {summary.overdueUzs > 0 ? formatMoney(summary.overdueUzs, 'UZS') : ''}
+              {summary.overdueUzs > 0 && summary.overdueUsd > 0 ? ' · ' : ''}
+              {summary.overdueUsd > 0 ? formatMoney(summary.overdueUsd, 'USD') : ''}
+            </div>
+          )}
         </div>
       </div>
 
