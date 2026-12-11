@@ -344,6 +344,7 @@ export default function PaymentCalendarPage() {
       }
       setShowFormModal(false);
       fetchCalendar(monthKey);
+      window.dispatchEvent(new Event('payment-calendar-updated'));
     } catch (err) {
       toast.error(err.response?.data?.message || 'Saqlashda xatolik');
     } finally {
@@ -357,6 +358,7 @@ export default function PaymentCalendarPage() {
       await api.delete(`/payment-calendar/${item.id}`);
       toast.success("To'lov o'chirildi");
       fetchCalendar(monthKey);
+      window.dispatchEvent(new Event('payment-calendar-updated'));
     } catch (err) {
       toast.error(err.response?.data?.message || "O'chirishda xatolik");
     }
@@ -426,6 +428,7 @@ export default function PaymentCalendarPage() {
       );
       setPayModalItem(null);
       fetchCalendar(monthKey);
+      window.dispatchEvent(new Event('payment-calendar-updated'));
     } catch (err) {
       toast.error(err.response?.data?.message || "To'lovni saqlashda xatolik");
     } finally {
@@ -445,6 +448,7 @@ export default function PaymentCalendarPage() {
       });
       toast.success("To'lov holati bekor qilindi");
       fetchCalendar(monthKey);
+      window.dispatchEvent(new Event('payment-calendar-updated'));
     } catch (err) {
       toast.error(err.response?.data?.message || "Holatni o'zgartirishda xatolik");
     } finally {

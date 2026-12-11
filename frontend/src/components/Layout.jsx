@@ -315,6 +315,7 @@ export default function Layout({ children }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [isCompact, setIsCompact] = useState(() => user?.role === 'operator');
   const [pendingTasksCount, setPendingTasksCount] = useState(0);
+  const [urgentPaymentsCount, setUrgentPaymentsCount] = useState(0);
 
 
   useEffect(() => {
@@ -328,6 +329,32 @@ export default function Layout({ children }) {
         .catch(() => {});
     }
   }, [user]);
+
+  useEffect(() => {
+    if (user?.role !== 'owner') {
+      setUrgentPaymentsCount(0);
+      return;
+    }
+    const fetchUrgentPayments = () => {
+      api.get('/payment-calendar')
+        .then(res => {
+          if (res.data?.success) {
+            const items = res.data.data?.items || [];
+            // To'liq to'lanmagan va 3 kun yoki undan kam qolgan (yoki muddati o'tgan) to'lovlar soni
+            const count = items.filter(i => !i.isPaid && i.daysLeft <= 3).length;
+            setUrgentPaymentsCount(count);
+          }
+        })
+        .catch(() => {});
+    };
+    fetchUrgentPayments();
+    const interval = setInterval(fetchUrgentPayments, 5 * 60 * 1000);
+    window.addEventListener('payment-calendar-updated', fetchUrgentPayments);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('payment-calendar-updated', fetchUrgentPayments);
+    };
+  }, [user?.role]);
 
   const [openGroups, setOpenGroups] = useState(() => {
     // Auto-open the group that contains the current path
@@ -519,6 +546,11 @@ export default function Layout({ children }) {
                             {item.label === 'Vazifalar' && pendingTasksCount > 0 && (
                               <span className="absolute top-1 right-1 w-2 h-2 bg-rose-500 rounded-full animate-pulse" />
                             )}
+                            {item.path === '/owner/payment-calendar' && urgentPaymentsCount > 0 && (
+                              <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 bg-rose-500 text-white text-[9px] font-bold rounded-full flex items-center justify-center shadow-sm">
+                                {urgentPaymentsCount}
+                              </span>
+                            )}
                           </Link>
                         );
                       })}
@@ -570,6 +602,11 @@ export default function Layout({ children }) {
                       >
                         <GroupIcon size={18} className={hasActiveChild ? "text-primary-500" : "text-slate-400"} />
                         <span className="flex-1 text-left">{group.label}</span>
+                        {group.key === 'moliya' && user?.role === 'owner' && urgentPaymentsCount > 0 && (
+                          <span className="bg-rose-500 text-white text-[10px] font-bold min-w-[18px] h-[18px] px-1 rounded-full flex items-center justify-center shadow-sm">
+                            {urgentPaymentsCount}
+                          </span>
+                        )}
                         {group.comingSoon && (
                           <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-slate-200 text-slate-600">Tez kunda</span>
                         )}
@@ -601,6 +638,11 @@ export default function Layout({ children }) {
                                 {item.label === 'Vazifalar' && pendingTasksCount > 0 && (
                                   <span className="bg-rose-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full shadow-sm ml-auto animate-pulse">
                                     {pendingTasksCount}
+                                  </span>
+                                )}
+                                {item.path === '/owner/payment-calendar' && urgentPaymentsCount > 0 && (
+                                  <span className="bg-rose-500 text-white text-[10px] font-bold min-w-[18px] h-[18px] px-1 rounded-full flex items-center justify-center shadow-sm ml-auto">
+                                    {urgentPaymentsCount}
                                   </span>
                                 )}
                               </Link>
