@@ -483,7 +483,7 @@ router.get('/summary', authenticate, authorize('owner', 'director', 'supervisor'
     const inkassatsiyaTotal = inkassatsiyaExpenses._sum.amount || 0;
 
     // Hisob raqam (Bank) balansi: QrCode + Terminal + Perechisleniya + Inkassatsiya (bankka topshirilgan naqd) - Bank xarajatlari
-    const bankBalance = (qrcodeTotal + terminalTotal + perechisleniyaTotal + inkassatsiyaTotal) - bankExpensesSum;
+    const bankBalance = (qrcodeTotal + terminalTotal + perechisleniyaTotal + valyutaHisobTotal + inkassatsiyaTotal) - bankExpensesSum;
 
     const companyTransferExpenses = await prisma.expense.aggregate({
       where: {

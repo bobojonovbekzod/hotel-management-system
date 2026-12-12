@@ -387,8 +387,10 @@ router.get('/report', authenticate, authorize('owner'), async (req, res) => {
       p => p.createdAt >= yearStart && p.createdAt <= yearEnd
     );
 
+    // Bosh ofis filtri va filial filtri bir-birini takrorlamasligi uchun:
+    // branchId === null bo'lganlar Bosh ofisga, branchId !== null bo'lganlar o'sha filialga kiradi (branchMatrixMap bilan 100% bir xil)
     const allExpenses = isCompanyOnlyFilter
-      ? allExpensesAllBranches.filter(e => e.isCompanyExpense || e.branchId === null)
+      ? allExpensesAllBranches.filter(e => e.branchId === null)
       : selectedBranchId
         ? allExpensesAllBranches.filter(e => e.branchId === selectedBranchId)
         : allExpensesAllBranches;
@@ -1187,8 +1189,10 @@ router.get('/report', authenticate, authorize('owner'), async (req, res) => {
       };
     };
 
+    const accountingByMonth = sumRowMonths(opexPayrollRows.filter(r => r.key === 'payroll_accounting'));
+    const accrualPayrollWithAccountingByMonth = accruedPayrollByMonth.map((v, m) => v + (accountingByMonth[m] || 0));
     const cashBasisPnl = buildPnlSeries(totalIncomeByMonth, paidPayrollByMonth);
-    const accrualBasisPnl = buildPnlSeries(earnedTotalRevenueByMonth, accruedPayrollByMonth);
+    const accrualBasisPnl = buildPnlSeries(earnedTotalRevenueByMonth, accrualPayrollWithAccountingByMonth);
 
     // Investorlar ulushi
     const investors = await prisma.user.findMany({
@@ -1236,32 +1240,46 @@ router.get('/report', authenticate, authorize('owner'), async (req, res) => {
     });
 
     // 10. BALANS (Balance Sheet — Aktiv va Passiv)
-    // A) Filiallar bo'yicha joriy naqd kassa taqsimoti
-    const branchCashBreakdown = [];
+    // A) Filiallar bo'yicha joriy naqd kassa taqsimoti (walletCalc bilan 100% bir xil qoidada)
+    const branchCashMap = {};
     for (const b of branches) {
       if (selectedBranchId && b.id !== selectedBranchId) continue;
       if (isCompanyOnlyFilter) continue;
-      const bPayments = await prisma.payment.aggregate({
-        where: {
-          booking: { branchId: b.id },
-          method: 'cash',
-          createdAt: { lte: periodEnd }
-        },
-        _sum: { amount: true }
-      });
-      const bCashExpenses = await prisma.expense.aggregate({
-        where: {
-          branchId: b.id,
-          paymentSource: { notIn: ['bank', 'transfer'] },
-          expenseDate: { lte: periodEnd }
-        },
-        _sum: { amount: true }
-      });
-      const bCash = (bPayments._sum.amount || 0) - (bCashExpenses._sum.amount || 0);
+      branchCashMap[b.id] = { branchId: b.id, branchName: b.name, amount: 0 };
+    }
+    let companyCashAmount = 0;
+
+    for (const p of allPayments) {
+      if (new Date(p.createdAt) > periodEnd) continue;
+      const method = p.method || 'cash';
+      if (['terminal', 'qrcode', 'perechisleniya', 'valyuta_hisob', 'transfer'].includes(method)) continue;
+      const bId = p.booking?.branchId;
+      if (bId && branchCashMap[bId]) branchCashMap[bId].amount += (p.amount || 0);
+      else companyCashAmount += (p.amount || 0);
+    }
+    for (const e of allExpenses) {
+      const effDate = getEffectiveExpenseDate(e);
+      if (effDate > periodEnd) continue;
+      const source = e.paymentSource || 'cash';
+      const cls = classifyExpense(e.category?.name, source, e.isCompanyExpense);
+      const isCashOut = cls.isInkassatsiya || !['bank', 'transfer'].includes(source);
+      if (!isCashOut) continue;
+      if (e.branchId && branchCashMap[e.branchId]) branchCashMap[e.branchId].amount -= (e.amount || 0);
+      else companyCashAmount -= (e.amount || 0);
+    }
+    for (const item of customBalanceItems) {
+      if (!itemMatchesFilter(item) || item.category !== 'opening_cash') continue;
+      const bId = item.branchId ? Number(item.branchId) : null;
+      if (bId && branchCashMap[bId]) branchCashMap[bId].amount += Number(item.amount || 0);
+      else companyCashAmount += Number(item.amount || 0);
+    }
+
+    const branchCashBreakdown = Object.values(branchCashMap);
+    if (companyCashAmount !== 0 && !selectedBranchId) {
       branchCashBreakdown.push({
-        branchId: b.id,
-        branchName: b.name,
-        amount: bCash
+        branchId: null,
+        branchName: 'Bosh ofis (Kompaniya umumiy)',
+        amount: companyCashAmount
       });
     }
 
