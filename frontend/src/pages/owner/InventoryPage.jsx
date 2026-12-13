@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Package, Plus, History, Archive, AlertTriangle, Building2, ArrowDownLeft, ArrowUpRight, ArrowLeftRight, CheckCircle2, Info, Loader2, Trash2, Download, Search, RotateCcw, Pencil, X } from 'lucide-react';
+import { Package, Plus, History, Archive, AlertTriangle, Building2, ArrowDownLeft, ArrowUpRight, ArrowLeftRight, CheckCircle2, Info, Loader2, Trash2, Download, Search, RotateCcw, Pencil, X, ChevronLeft, ChevronRight } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import api from '../../lib/api';
 import toast from 'react-hot-toast';
@@ -26,6 +26,8 @@ export default function InventoryPage() {
   const [filterStartDate, setFilterStartDate] = useState('');
   const [filterEndDate, setFilterEndDate] = useState('');
   const [filterSearch, setFilterSearch] = useState('');
+  const [historyPage, setHistoryPage] = useState(1);
+  const [historyPageSize, setHistoryPageSize] = useState(10);
   const [undoTx, setUndoTx] = useState(null);
   const [undoLoading, setUndoLoading] = useState(false);
 
@@ -68,9 +70,14 @@ export default function InventoryPage() {
 
   useEffect(() => {
     if (activeTab === 'history') {
+      setHistoryPage(1);
       fetchTransactions();
     }
   }, [filterType, filterBranch, filterStartDate, filterEndDate]);
+
+  useEffect(() => {
+    setHistoryPage(1);
+  }, [filterSearch, historyPageSize]);
 
   const fetchTransactions = async () => {
     try {
@@ -771,6 +778,27 @@ export default function InventoryPage() {
 
     const hasActiveFilters = filterType !== 'ALL' || filterBranch !== '' || filterStartDate !== '' || filterEndDate !== '' || filterSearch !== '';
 
+    const totalItems = filteredTransactions.length;
+    const totalPages = Math.max(1, Math.ceil(totalItems / historyPageSize));
+    const safePage = Math.min(historyPage, totalPages);
+    const startIdx = (safePage - 1) * historyPageSize;
+    const endIdx = Math.min(startIdx + historyPageSize, totalItems);
+    const paginatedTransactions = filteredTransactions.slice(startIdx, endIdx);
+
+    const getPageNumbers = () => {
+      if (totalPages <= 7) {
+        return Array.from({ length: totalPages }, (_, i) => i + 1);
+      }
+      const pages = [1];
+      if (safePage > 3) pages.push('...');
+      const from = Math.max(2, safePage - 1);
+      const to = Math.min(totalPages - 1, safePage + 1);
+      for (let p = from; p <= to; p++) pages.push(p);
+      if (safePage < totalPages - 2) pages.push('...');
+      pages.push(totalPages);
+      return pages;
+    };
+
     return (
     <div className="space-y-4">
       <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
@@ -871,7 +899,7 @@ export default function InventoryPage() {
                 <td colSpan="7" className="px-6 py-10 text-center text-slate-500">Hech qanday ma'lumot topilmadi</td>
               </tr>
             )}
-            {filteredTransactions.map(tx => (
+            {paginatedTransactions.map(tx => (
               <tr key={tx.id} className="hover:bg-slate-50">
                 <td className="px-5 py-3.5 text-sm text-slate-600 whitespace-nowrap">
                   {format(new Date(tx.createdAt), 'dd.MM.yyyy HH:mm')}
@@ -902,6 +930,79 @@ export default function InventoryPage() {
             ))}
           </tbody>
           </table>
+        </div>
+
+        {/* Table Footer Pagination */}
+        <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50/50 flex flex-col sm:flex-row items-center justify-between gap-3">
+          <div className="text-xs text-slate-500">
+            {totalItems > 0 ? (
+              <>
+                Ko'rsatilmoqda:{' '}
+                <span className="font-semibold text-slate-700">{startIdx + 1}–{endIdx}</span> /{' '}
+                <span className="font-semibold text-slate-700">{totalItems}</span> ta
+              </>
+            ) : (
+              "Ma'lumot yo'q"
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-end gap-3">
+            <div className="flex items-center gap-2 text-xs text-slate-600">
+              <span>Sahifada:</span>
+              <select
+                value={historyPageSize}
+                onChange={e => setHistoryPageSize(Number(e.target.value))}
+                className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 font-semibold text-xs focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500"
+              >
+                <option value={10}>10</option>
+                <option value={20}>20</option>
+                <option value={50}>50</option>
+              </select>
+            </div>
+
+            {totalPages > 1 && (
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setHistoryPage(p => Math.max(1, p - 1))}
+                  disabled={safePage === 1}
+                  className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                  title="Oldingi sahifa"
+                >
+                  <ChevronLeft size={16} />
+                </button>
+
+                {getPageNumbers().map((p, idx) =>
+                  p === '...' ? (
+                    <span key={`dots-${idx}`} className="px-2 text-xs text-slate-400 select-none">...</span>
+                  ) : (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => setHistoryPage(p)}
+                      className={`min-w-[32px] h-8 px-2 rounded-lg text-xs font-semibold transition-colors ${
+                        p === safePage
+                          ? 'bg-primary-600 text-white shadow-sm'
+                          : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      {p}
+                    </button>
+                  )
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setHistoryPage(p => Math.min(totalPages, p + 1))}
+                  disabled={safePage === totalPages}
+                  className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                  title="Keyingi sahifa"
+                >
+                  <ChevronRight size={16} />
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </div>
