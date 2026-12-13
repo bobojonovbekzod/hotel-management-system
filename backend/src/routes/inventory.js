@@ -59,9 +59,13 @@ router.get('/products', async (req, res) => {
 router.post('/products', async (req, res) => {
   try {
     const { companyId } = req.user;
-    const { categoryId, name, measurementUnit, hasLifespan, lifespanDays } = req.body;
+    const { categoryId, name, measurementUnit, minStock, hasLifespan, lifespanDays } = req.body;
     
     if (!name || !categoryId) return res.status(400).json({ success: false, message: "Ma'lumotlar to'liq emas" });
+
+    const parsedMinStock = minStock !== '' && minStock !== undefined && minStock !== null
+      ? parseFloat(minStock)
+      : null;
 
     const product = await prisma.inventoryProduct.create({
       data: {
@@ -69,11 +73,55 @@ router.post('/products', async (req, res) => {
         categoryId: parseInt(categoryId),
         name,
         measurementUnit: measurementUnit || 'dona',
+        minStock: parsedMinStock !== null && !Number.isNaN(parsedMinStock) && parsedMinStock >= 0 ? parsedMinStock : null,
         hasLifespan: hasLifespan || false,
         lifespanDays: lifespanDays ? parseInt(lifespanDays) : null
       }
     });
     res.json({ success: true, data: product });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: 'Server xatosi' });
+  }
+});
+
+router.patch('/products/:id', async (req, res) => {
+  try {
+    const { companyId, role } = req.user;
+    if (role !== 'owner' && role !== 'superadmin') {
+      return res.status(403).json({ success: false, message: "Ruxsat yo'q" });
+    }
+
+    const productId = parseInt(req.params.id);
+    const existing = await prisma.inventoryProduct.findFirst({
+      where: { id: productId, companyId }
+    });
+    if (!existing) {
+      return res.status(404).json({ success: false, message: 'Mahsulot topilmadi' });
+    }
+
+    const updateData = {};
+    if (req.body.minStock !== undefined) {
+      if (req.body.minStock === '' || req.body.minStock === null) {
+        updateData.minStock = null;
+      } else {
+        const val = parseFloat(req.body.minStock);
+        updateData.minStock = !Number.isNaN(val) && val >= 0 ? val : null;
+      }
+    }
+    if (req.body.name !== undefined && String(req.body.name).trim()) {
+      updateData.name = String(req.body.name).trim();
+    }
+    if (req.body.measurementUnit !== undefined) {
+      updateData.measurementUnit = req.body.measurementUnit;
+    }
+
+    const updated = await prisma.inventoryProduct.update({
+      where: { id: productId },
+      data: updateData,
+      include: { category: true }
+    });
+    res.json({ success: true, data: updated, message: 'Mahsulot yangilandi' });
   } catch (error) {
     console.error(error);
     res.status(500).json({ success: false, message: 'Server xatosi' });
@@ -349,18 +397,44 @@ router.post('/stock/transfer', async (req, res) => {
 router.get('/transactions', async (req, res) => {
   try {
     const { companyId, role, branchId: userBranchId } = req.user;
-    const { branchId } = req.query;
+    const { branchId, type, startDate, endDate, search, limit } = req.query;
 
     let whereClause = { companyId };
     
     if (role === 'owner' || role === 'superadmin') {
-      if (branchId) {
+      if (branchId === 'MAIN') {
+        whereClause.branchId = null;
+      } else if (branchId) {
         whereClause.branchId = parseInt(branchId);
       }
     } else {
       // Director va boshqalar faqat o'z filialining tarixini ko'radi
       whereClause.branchId = userBranchId;
     }
+
+    if (type && type !== 'ALL') {
+      whereClause.type = type;
+    }
+
+    if (startDate || endDate) {
+      whereClause.createdAt = {};
+      if (startDate && /^\d{4}-\d{2}-\d{2}$/.test(String(startDate))) {
+        whereClause.createdAt.gte = new Date(`${startDate}T00:00:00+05:00`);
+      }
+      if (endDate && /^\d{4}-\d{2}-\d{2}$/.test(String(endDate))) {
+        whereClause.createdAt.lte = new Date(`${endDate}T23:59:59.999+05:00`);
+      }
+    }
+
+    if (search && String(search).trim()) {
+      const q = String(search).trim();
+      whereClause.OR = [
+        { notes: { contains: q, mode: 'insensitive' } },
+        { product: { name: { contains: q, mode: 'insensitive' } } }
+      ];
+    }
+
+    const parsedLimit = Math.min(Math.max(parseInt(limit) || 500, 1), 2000);
 
     const txs = await prisma.inventoryTransaction.findMany({
       where: whereClause,
@@ -370,11 +444,136 @@ router.get('/transactions', async (req, res) => {
         admin: { select: { name: true, role: true } }
       },
       orderBy: { createdAt: 'desc' },
-      take: 100
+      take: parsedLimit
     });
 
     res.json({ success: true, data: txs });
   } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: 'Server xatosi' });
+  }
+});
+
+// --- XATO KIRITILGAN AMALIYOTNI BEKOR QILISH (UNDO) ---
+
+router.delete('/transactions/:id', async (req, res) => {
+  try {
+    const { companyId, role } = req.user;
+    if (role !== 'owner' && role !== 'superadmin') {
+      return res.status(403).json({ success: false, message: 'Faqat owner amaliyotni bekor qila oladi' });
+    }
+
+    const txId = parseInt(req.params.id);
+    const invTx = await prisma.inventoryTransaction.findFirst({
+      where: { id: txId, companyId },
+      include: { product: true }
+    });
+
+    if (!invTx) {
+      return res.status(404).json({ success: false, message: 'Amaliyot topilmadi' });
+    }
+
+    await prisma.$transaction(async (tx) => {
+      if (invTx.type === 'IN') {
+        const batches = await tx.inventoryBatch.findMany({
+          where: {
+            companyId,
+            branchId: null,
+            productId: invTx.productId,
+            quantity: { gt: 0 },
+            status: { in: ['active', 'expired'] }
+          }
+        });
+
+        const totalAvailable = batches.reduce((sum, b) => sum + b.quantity, 0);
+        if (totalAvailable + 1e-6 < invTx.quantity) {
+          const err = new Error("Bu kirimni bekor qilib bo'lmaydi: Bosh omborda yetarli qoldiq qolmagan (bir qismi filialga berilgan bo'lishi mumkin). Avval tegishli chiqimni bekor qiling.");
+          err.statusCode = 400;
+          throw err;
+        }
+
+        const txTime = new Date(invTx.createdAt).getTime();
+        batches.sort((a, b) => Math.abs(new Date(a.purchaseDate).getTime() - txTime) - Math.abs(new Date(b.purchaseDate).getTime() - txTime));
+
+        let remaining = invTx.quantity;
+        for (const batch of batches) {
+          if (remaining <= 0) break;
+          const deduct = Math.min(batch.quantity, remaining);
+          await tx.inventoryBatch.update({
+            where: { id: batch.id },
+            data: { quantity: Math.max(0, batch.quantity - deduct) }
+          });
+          remaining -= deduct;
+        }
+      } else if (invTx.type === 'TRANSFER') {
+        const branchBatches = await tx.inventoryBatch.findMany({
+          where: {
+            companyId,
+            branchId: invTx.branchId,
+            productId: invTx.productId,
+            quantity: { gt: 0 },
+            status: { in: ['active', 'expired'] }
+          }
+        });
+
+        const branchAvailable = branchBatches.reduce((sum, b) => sum + b.quantity, 0);
+        if (branchAvailable + 1e-6 < invTx.quantity) {
+          const err = new Error("Filial omborida yetarli qoldiq qolmagan, bu chiqimni bekor qilib bo'lmaydi");
+          err.statusCode = 400;
+          throw err;
+        }
+
+        const txTime = new Date(invTx.createdAt).getTime();
+        branchBatches.sort((a, b) => Math.abs(new Date(a.purchaseDate).getTime() - txTime) - Math.abs(new Date(b.purchaseDate).getTime() - txTime));
+
+        let remaining = invTx.quantity;
+        let lastExpDate = null;
+        let lastPrice = null;
+        for (const batch of branchBatches) {
+          if (remaining <= 0) break;
+          const deduct = Math.min(batch.quantity, remaining);
+          await tx.inventoryBatch.update({
+            where: { id: batch.id },
+            data: { quantity: Math.max(0, batch.quantity - deduct) }
+          });
+          remaining -= deduct;
+          if (!lastExpDate && batch.expirationDate) lastExpDate = batch.expirationDate;
+          if (!lastPrice && batch.purchasePrice) lastPrice = batch.purchasePrice;
+        }
+
+        await tx.inventoryBatch.create({
+          data: {
+            companyId,
+            branchId: null,
+            productId: invTx.productId,
+            quantity: invTx.quantity,
+            purchasePrice: lastPrice,
+            purchaseDate: invTx.createdAt,
+            expirationDate: lastExpDate,
+            status: 'active'
+          }
+        });
+      } else if (invTx.type === 'OUT') {
+        await tx.inventoryBatch.create({
+          data: {
+            companyId,
+            branchId: invTx.branchId,
+            productId: invTx.productId,
+            quantity: invTx.quantity,
+            purchaseDate: invTx.createdAt,
+            status: 'active'
+          }
+        });
+      }
+
+      await tx.inventoryTransaction.delete({ where: { id: invTx.id } });
+    });
+
+    res.json({ success: true, message: "Amaliyot bekor qilindi va ombor qoldig'i qaytarildi" });
+  } catch (error) {
+    if (error.statusCode === 400) {
+      return res.status(400).json({ success: false, message: error.message });
+    }
     console.error(error);
     res.status(500).json({ success: false, message: 'Server xatosi' });
   }

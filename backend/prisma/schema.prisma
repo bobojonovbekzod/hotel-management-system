@@ -520,6 +520,7 @@ model InventoryProduct {
   categoryId      Int
   name            String
   measurementUnit String   @default("dona") // dona, kg, litr
+  minStock        Float? // Minimal qoldiq ogohlantirish chegarasi
   hasLifespan     Boolean  @default(false)
   lifespanDays    Int? // Necha kun xizmat qiladi
   createdAt       DateTime @default(now())

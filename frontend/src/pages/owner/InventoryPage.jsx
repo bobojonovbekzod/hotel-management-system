@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
-import { Package, Plus, History, Archive, AlertTriangle, Building2, ArrowDownLeft, ArrowUpRight, ArrowLeftRight, CheckCircle2, Info, Loader2, Trash2 } from 'lucide-react';
+import { Package, Plus, History, Archive, AlertTriangle, Building2, ArrowDownLeft, ArrowUpRight, ArrowLeftRight, CheckCircle2, Info, Loader2, Trash2, Download, Search, RotateCcw, Pencil, X } from 'lucide-react';
+import * as XLSX from 'xlsx';
 import api from '../../lib/api';
 import toast from 'react-hot-toast';
 import { format } from 'date-fns';
@@ -14,9 +15,19 @@ export default function InventoryPage() {
   const [transactions, setTransactions] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  // History filters
+  // Stock filters & minStock edit
+  const [showOnlyLowStock, setShowOnlyLowStock] = useState(false);
+  const [editingMinStock, setEditingMinStock] = useState(null); // { productId, name, unit, value }
+  const [savingMinStock, setSavingMinStock] = useState(false);
+
+  // History filters & undo
   const [filterType, setFilterType] = useState('ALL');
-  const [filterMonth, setFilterMonth] = useState('');
+  const [filterBranch, setFilterBranch] = useState('');
+  const [filterStartDate, setFilterStartDate] = useState('');
+  const [filterEndDate, setFilterEndDate] = useState('');
+  const [filterSearch, setFilterSearch] = useState('');
+  const [undoTx, setUndoTx] = useState(null);
+  const [undoLoading, setUndoLoading] = useState(false);
 
   // Forms states
   const [showCategoryModal, setShowCategoryModal] = useState(false);
@@ -27,6 +38,7 @@ export default function InventoryPage() {
     categoryId: '',
     name: '',
     measurementUnit: 'dona',
+    minStock: '',
     hasLifespan: false,
     lifespanDays: ''
   });
@@ -54,6 +66,26 @@ export default function InventoryPage() {
     fetchData();
   }, [activeTab]);
 
+  useEffect(() => {
+    if (activeTab === 'history') {
+      fetchTransactions();
+    }
+  }, [filterType, filterBranch, filterStartDate, filterEndDate]);
+
+  const fetchTransactions = async () => {
+    try {
+      const params = { limit: 1000 };
+      if (filterType && filterType !== 'ALL') params.type = filterType;
+      if (filterBranch) params.branchId = filterBranch;
+      if (filterStartDate) params.startDate = filterStartDate;
+      if (filterEndDate) params.endDate = filterEndDate;
+      const txRes = await api.get('/inventory/transactions', { params });
+      setTransactions(txRes.data.data || []);
+    } catch (error) {
+      toast.error("Tarixni yuklashda xatolik");
+    }
+  };
+
   const fetchData = async () => {
     setLoading(true);
     try {
@@ -70,8 +102,7 @@ export default function InventoryPage() {
       setBatches(stockRes.data.data);
 
       if (activeTab === 'history') {
-        const txRes = await api.get('/inventory/transactions');
-        setTransactions(txRes.data.data);
+        await fetchTransactions();
       }
     } catch (error) {
       toast.error("Ma'lumotlarni yuklashda xatolik");
@@ -103,14 +134,86 @@ export default function InventoryPage() {
   const handleCreateProduct = async (e) => {
     e.preventDefault();
     try {
-      await api.post('/inventory/products', newProduct);
+      await api.post('/inventory/products', {
+        ...newProduct,
+        minStock: newProduct.minStock ? parseFloat(parseNumberInput(newProduct.minStock)) : null
+      });
       toast.success("Mahsulot qo'shildi");
       setShowProductModal(false);
-      setNewProduct({ categoryId: '', name: '', measurementUnit: 'dona', hasLifespan: false, lifespanDays: '' });
+      setNewProduct({ categoryId: '', name: '', measurementUnit: 'dona', minStock: '', hasLifespan: false, lifespanDays: '' });
       fetchData();
     } catch (err) {
       toast.error(err.response?.data?.message || 'Xatolik');
     }
+  };
+
+  const handleSaveMinStock = async (e) => {
+    e.preventDefault();
+    if (!editingMinStock) return;
+    setSavingMinStock(true);
+    try {
+      const raw = parseNumberInput(editingMinStock.value);
+      await api.patch(`/inventory/products/${editingMinStock.productId}`, {
+        minStock: raw === '' ? null : parseFloat(raw)
+      });
+      toast.success("Minimal qoldiq saqlandi");
+      setEditingMinStock(null);
+      fetchData();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Xatolik');
+    } finally {
+      setSavingMinStock(false);
+    }
+  };
+
+  const handleUndoTransaction = async () => {
+    if (!undoTx) return;
+    setUndoLoading(true);
+    try {
+      const res = await api.delete(`/inventory/transactions/${undoTx.id}`);
+      toast.success(res.data?.message || "Amaliyot bekor qilindi");
+      setUndoTx(null);
+      await fetchData();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Bekor qilishda xatolik');
+    } finally {
+      setUndoLoading(false);
+    }
+  };
+
+  const handleExportHistoryExcel = (rows) => {
+    if (!rows || rows.length === 0) {
+      toast.error("Yuklab olish uchun ma'lumot yo'q");
+      return;
+    }
+    const typeLabel = (t) => {
+      if (t === 'IN') return 'Kirim';
+      if (t === 'TRANSFER') return 'Filialga berildi';
+      if (t === 'OUT') return 'Chiqim (brak)';
+      return t;
+    };
+    const data = rows.map((tx, idx) => ({
+      '#': idx + 1,
+      'Sana': format(new Date(tx.createdAt), 'dd.MM.yyyy HH:mm'),
+      'Turi': typeLabel(tx.type),
+      'Mahsulot': tx.product?.name || '',
+      'Filial': tx.branch?.name || 'Bosh ombor',
+      'Miqdor': tx.type === 'IN' ? tx.quantity : -tx.quantity,
+      "O'lchov birligi": tx.product?.measurementUnit || '',
+      'Izoh': tx.notes || '',
+      'Masul': tx.admin?.name || ''
+    }));
+    const ws = XLSX.utils.json_to_sheet(data);
+    ws['!cols'] = [
+      { wch: 5 }, { wch: 18 }, { wch: 18 }, { wch: 28 },
+      { wch: 20 }, { wch: 12 }, { wch: 14 }, { wch: 35 }, { wch: 20 }
+    ];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Ombor tarixi');
+    const suffix = filterStartDate || filterEndDate
+      ? `${filterStartDate || 'boshidan'}_${filterEndDate || 'bugungacha'}`
+      : format(new Date(), 'yyyy-MM-dd');
+    XLSX.writeFile(wb, `ombor_tarixi_${suffix}.xlsx`);
   };
 
   // Kirim row management
@@ -231,8 +334,17 @@ export default function InventoryPage() {
   const renderStock = () => {
     if (loading) return <div className="p-10 text-center"><Loader2 className="w-6 h-6 animate-spin mx-auto text-slate-500" /></div>;
 
-    // Guruhlash productId bo'yicha
+    // Guruhlash productId bo'yicha (minStock belgilangan mahsulotlar 0 bo'lsa ham ko'rinadi)
     const grouped = {};
+    products.forEach(p => {
+      if (p.minStock && p.minStock > 0) {
+        grouped[p.id] = {
+          product: p,
+          totalQty: 0,
+          batches: []
+        };
+      }
+    });
     batches.forEach(b => {
       if (!grouped[b.productId]) {
         grouped[b.productId] = {
@@ -240,14 +352,28 @@ export default function InventoryPage() {
           totalQty: 0,
           batches: []
         };
+      } else {
+        grouped[b.productId].product = b.product;
       }
       grouped[b.productId].totalQty += b.quantity;
       grouped[b.productId].batches.push(b);
     });
 
+    const allGroups = Object.values(grouped).sort((a, b) => {
+      const aLow = a.product.minStock > 0 && a.totalQty <= a.product.minStock ? 0 : 1;
+      const bLow = b.product.minStock > 0 && b.totalQty <= b.product.minStock ? 0 : 1;
+      if (aLow !== bLow) return aLow - bLow;
+      return (a.product.name || '').localeCompare(b.product.name || '');
+    });
+
+    const lowStockCount = allGroups.filter(g => g.product.minStock > 0 && g.totalQty <= g.product.minStock).length;
+    const visibleGroups = showOnlyLowStock
+      ? allGroups.filter(g => g.product.minStock > 0 && g.totalQty <= g.product.minStock)
+      : allGroups;
+
     return (
       <div className="space-y-6">
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex items-center justify-between">
             <div>
               <p className="text-sm text-slate-500 font-medium">Jami mahsulot turlari</p>
@@ -266,13 +392,43 @@ export default function InventoryPage() {
               <Archive size={24} />
             </div>
           </div>
+          <button
+            type="button"
+            onClick={() => setShowOnlyLowStock(prev => !prev)}
+            className={`text-left p-6 rounded-2xl border shadow-sm flex items-center justify-between transition-colors ${
+              showOnlyLowStock
+                ? 'bg-red-50 border-red-300 ring-2 ring-red-200'
+                : lowStockCount > 0
+                  ? 'bg-white border-red-200 hover:bg-red-50/40'
+                  : 'bg-white border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            <div>
+              <p className="text-sm text-slate-500 font-medium">Kam qolgan tovarlar</p>
+              <h3 className={`text-2xl font-bold mt-1 ${lowStockCount > 0 ? 'text-red-600' : 'text-emerald-600'}`}>
+                {lowStockCount} ta
+              </h3>
+            </div>
+            <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${lowStockCount > 0 ? 'bg-red-50 text-red-500' : 'bg-emerald-50 text-emerald-500'}`}>
+              <AlertTriangle size={24} />
+            </div>
+          </button>
         </div>
 
         <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
-          <div className="p-5 border-b border-slate-200 bg-slate-50/50 flex justify-between items-center">
+          <div className="p-5 border-b border-slate-200 bg-slate-50/50 flex flex-wrap justify-between items-center gap-3">
             <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
               <Building2 className="text-primary-500" /> Bosh ombor qoldig'i
             </h3>
+            {showOnlyLowStock && (
+              <button
+                type="button"
+                onClick={() => setShowOnlyLowStock(false)}
+                className="text-xs font-semibold text-red-600 bg-red-50 hover:bg-red-100 px-3 py-1.5 rounded-lg inline-flex items-center gap-1"
+              >
+                Faqat kam qolganlar <X size={14} />
+              </button>
+            )}
           </div>
           <div className="overflow-x-auto">
             <table className="w-full">
@@ -281,37 +437,68 @@ export default function InventoryPage() {
                   <th className="px-6 py-3 text-left text-xs font-semibold text-slate-500 uppercase">Mahsulot</th>
                   <th className="px-6 py-3 text-left text-xs font-semibold text-slate-500 uppercase">Kategoriya</th>
                   <th className="px-6 py-3 text-right text-xs font-semibold text-slate-500 uppercase">Qoldiq</th>
+                  <th className="px-6 py-3 text-right text-xs font-semibold text-slate-500 uppercase">Min. qoldiq</th>
                   <th className="px-6 py-3 text-center text-xs font-semibold text-slate-500 uppercase">Holati</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {Object.values(grouped).length === 0 && (
+                {visibleGroups.length === 0 && (
                   <tr>
-                    <td colSpan="4" className="px-6 py-10 text-center text-slate-500">Omborda mahsulot yo'q</td>
+                    <td colSpan="5" className="px-6 py-10 text-center text-slate-500">
+                      {showOnlyLowStock ? "Kam qolgan tovarlar yo'q" : "Omborda mahsulot yo'q"}
+                    </td>
                   </tr>
                 )}
-                {Object.values(grouped).map(group => {
+                {visibleGroups.map(group => {
                   const hasExpired = group.batches.some(b => b.isExpired);
+                  const isLowStock = group.product.minStock > 0 && group.totalQty <= group.product.minStock;
                   return (
-                    <tr key={group.product.id} className="hover:bg-slate-50">
+                    <tr key={group.product.id} className={isLowStock ? 'bg-red-50/40 hover:bg-red-50/70' : 'hover:bg-slate-50'}>
                       <td className="px-6 py-4 font-medium text-slate-900">{group.product.name}</td>
                       <td className="px-6 py-4 text-slate-600">{group.product.category?.name}</td>
-                      <td className="px-6 py-4 text-right font-bold text-slate-800">
+                      <td className={`px-6 py-4 text-right font-bold ${isLowStock ? 'text-red-600' : 'text-slate-800'}`}>
                         {group.totalQty} <span className="text-xs font-normal text-slate-500 ml-1">{group.product.measurementUnit}</span>
                       </td>
+                      <td className="px-6 py-4 text-right text-sm text-slate-600">
+                        <button
+                          type="button"
+                          onClick={() => setEditingMinStock({
+                            productId: group.product.id,
+                            name: group.product.name,
+                            unit: group.product.measurementUnit,
+                            value: group.product.minStock != null ? String(group.product.minStock) : ''
+                          })}
+                          className="inline-flex items-center gap-1.5 text-slate-600 hover:text-primary-600 transition-colors"
+                          title="Minimal qoldiqni belgilash"
+                        >
+                          <span>
+                            {group.product.minStock > 0
+                              ? `${group.product.minStock} ${group.product.measurementUnit}`
+                              : '—'}
+                          </span>
+                          <Pencil size={13} className="text-slate-400" />
+                        </button>
+                      </td>
                       <td className="px-6 py-4 text-center">
-                        {hasExpired ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-red-100 text-red-700">
-                            <AlertTriangle size={12} /> Yaroqlilik o'tgan qismi bor
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-100 text-emerald-700">
-                            <CheckCircle2 size={12} /> Yaroqli
-                          </span>
-                        )}
+                        <div className="flex flex-wrap items-center justify-center gap-1.5">
+                          {isLowStock && (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-red-100 text-red-700">
+                              <AlertTriangle size={12} /> Kam qoldi
+                            </span>
+                          )}
+                          {hasExpired ? (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-amber-100 text-amber-800">
+                              <AlertTriangle size={12} /> Muddati o'tgan
+                            </span>
+                          ) : !isLowStock && (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-100 text-emerald-700">
+                              <CheckCircle2 size={12} /> Yetarli
+                            </span>
+                          )}
+                        </div>
                       </td>
                     </tr>
-                  )
+                  );
                 })}
               </tbody>
             </table>
@@ -482,6 +669,8 @@ export default function InventoryPage() {
 
               {transferItems.map((item, index) => {
                 const currentStock = getProductStock(item.productId);
+                const selectedProd = products.find(p => p.id === parseInt(item.productId));
+                const unit = selectedProd?.measurementUnit || 'dona';
                 return (
                   <div key={index} className="p-3 bg-slate-50/80 rounded-xl border border-slate-200 space-y-2">
                     <div className="flex items-center justify-between">
@@ -522,7 +711,7 @@ export default function InventoryPage() {
                           <label className="block text-xs font-medium text-slate-600">Miqdori</label>
                           {item.productId && (
                             <span className={`text-[11px] font-semibold ${currentStock > 0 ? 'text-emerald-600' : 'text-rose-500'}`}>
-                              Mavjud: {currentStock} dona
+                              Mavjud: {currentStock} {unit}
                             </span>
                           )}
                         </div>
@@ -571,31 +760,95 @@ export default function InventoryPage() {
   );
 
   const renderHistory = () => {
+    const q = filterSearch.trim().toLowerCase();
     const filteredTransactions = transactions.filter(tx => {
-      let matchType = filterType === 'ALL' || tx.type === filterType;
-      let matchMonth = filterMonth === '' || tx.createdAt.substring(0, 7) === filterMonth;
-      return matchType && matchMonth;
+      if (!q) return true;
+      const prodName = (tx.product?.name || '').toLowerCase();
+      const notes = (tx.notes || '').toLowerCase();
+      const branchName = (tx.branch?.name || 'bosh ombor').toLowerCase();
+      return prodName.includes(q) || notes.includes(q) || branchName.includes(q);
     });
+
+    const hasActiveFilters = filterType !== 'ALL' || filterBranch !== '' || filterStartDate !== '' || filterEndDate !== '' || filterSearch !== '';
 
     return (
     <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row gap-4">
-        <select 
-          className="input-field sm:max-w-xs" 
-          value={filterType} 
-          onChange={e => setFilterType(e.target.value)}
-        >
-          <option value="ALL">Barcha amaliyotlar</option>
-          <option value="IN">Faqat kirimlar</option>
-          <option value="TRANSFER">Faqat filialga berish</option>
-          <option value="OUT">Faqat chiqimlar (brak)</option>
-        </select>
-        <input 
-          type="month" 
-          className="input-field sm:max-w-xs" 
-          value={filterMonth} 
-          onChange={e => setFilterMonth(e.target.value)}
-        />
+      <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+          <div className="relative">
+            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              className="input-field pl-9 text-sm"
+              placeholder="Mahsulot yoki izoh..."
+              value={filterSearch}
+              onChange={e => setFilterSearch(e.target.value)}
+            />
+          </div>
+          <select 
+            className="input-field text-sm" 
+            value={filterType} 
+            onChange={e => setFilterType(e.target.value)}
+          >
+            <option value="ALL">Barcha amaliyotlar</option>
+            <option value="IN">Faqat kirimlar</option>
+            <option value="TRANSFER">Faqat filialga berish</option>
+            <option value="OUT">Faqat chiqimlar (brak)</option>
+          </select>
+          <select
+            className="input-field text-sm"
+            value={filterBranch}
+            onChange={e => setFilterBranch(e.target.value)}
+          >
+            <option value="">Barcha filiallar</option>
+            <option value="MAIN">Bosh ombor</option>
+            {branches.map(b => (
+              <option key={b.id} value={b.id}>{b.name}</option>
+            ))}
+          </select>
+          <input
+            type="date"
+            className="input-field text-sm"
+            value={filterStartDate}
+            onChange={e => setFilterStartDate(e.target.value)}
+            title="Boshlanish sanasi"
+          />
+          <input
+            type="date"
+            className="input-field text-sm"
+            value={filterEndDate}
+            onChange={e => setFilterEndDate(e.target.value)}
+            title="Tugash sanasi"
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <div className="text-xs text-slate-500">
+            Topildi: <span className="font-semibold text-slate-700">{filteredTransactions.length} ta</span> amaliyot
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={() => {
+                  setFilterType('ALL');
+                  setFilterBranch('');
+                  setFilterStartDate('');
+                  setFilterEndDate('');
+                  setFilterSearch('');
+                }}
+                className="ml-3 text-primary-600 hover:text-primary-700 font-semibold"
+              >
+                Filtrlarni tozalash
+              </button>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => handleExportHistoryExcel(filteredTransactions)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white transition-colors"
+          >
+            <Download size={14} /> Excel yuklab olish
+          </button>
+        </div>
       </div>
 
       <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
@@ -603,36 +856,48 @@ export default function InventoryPage() {
           <table className="w-full">
             <thead>
             <tr className="bg-slate-50 border-b border-slate-200">
-              <th className="px-6 py-3 text-left text-xs font-semibold text-slate-500 uppercase">Sana</th>
-              <th className="px-6 py-3 text-left text-xs font-semibold text-slate-500 uppercase">Tur</th>
-              <th className="px-6 py-3 text-left text-xs font-semibold text-slate-500 uppercase">Mahsulot</th>
-              <th className="px-6 py-3 text-left text-xs font-semibold text-slate-500 uppercase">Filial</th>
-              <th className="px-6 py-3 text-right text-xs font-semibold text-slate-500 uppercase">Miqdor</th>
-              <th className="px-6 py-3 text-left text-xs font-semibold text-slate-500 uppercase">Izoh</th>
+              <th className="px-5 py-3 text-left text-xs font-semibold text-slate-500 uppercase">Sana</th>
+              <th className="px-5 py-3 text-left text-xs font-semibold text-slate-500 uppercase">Tur</th>
+              <th className="px-5 py-3 text-left text-xs font-semibold text-slate-500 uppercase">Mahsulot</th>
+              <th className="px-5 py-3 text-left text-xs font-semibold text-slate-500 uppercase">Filial</th>
+              <th className="px-5 py-3 text-right text-xs font-semibold text-slate-500 uppercase">Miqdor</th>
+              <th className="px-5 py-3 text-left text-xs font-semibold text-slate-500 uppercase">Izoh</th>
+              <th className="px-5 py-3 text-center text-xs font-semibold text-slate-500 uppercase">Amal</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {filteredTransactions.length === 0 && (
               <tr>
-                <td colSpan="6" className="px-6 py-10 text-center text-slate-500">Hech qanday ma'lumot topilmadi</td>
+                <td colSpan="7" className="px-6 py-10 text-center text-slate-500">Hech qanday ma'lumot topilmadi</td>
               </tr>
             )}
             {filteredTransactions.map(tx => (
               <tr key={tx.id} className="hover:bg-slate-50">
-                <td className="px-6 py-4 text-sm text-slate-600">
+                <td className="px-5 py-3.5 text-sm text-slate-600 whitespace-nowrap">
                   {format(new Date(tx.createdAt), 'dd.MM.yyyy HH:mm')}
                 </td>
-                <td className="px-6 py-4">
+                <td className="px-5 py-3.5 whitespace-nowrap">
                   {tx.type === 'IN' && <span className="text-emerald-600 bg-emerald-50 px-2 py-1 rounded text-xs font-bold inline-flex items-center gap-1"><ArrowDownLeft size={12}/> Kirim</span>}
                   {tx.type === 'OUT' && <span className="text-red-600 bg-red-50 px-2 py-1 rounded text-xs font-bold inline-flex items-center gap-1"><ArrowUpRight size={12}/> Chiqim</span>}
                   {tx.type === 'TRANSFER' && <span className="text-blue-600 bg-blue-50 px-2 py-1 rounded text-xs font-bold inline-flex items-center gap-1"><Building2 size={12}/> Filialga berildi</span>}
                 </td>
-                <td className="px-6 py-4 font-medium text-slate-900">{tx.product?.name}</td>
-                <td className="px-6 py-4 text-slate-600">{tx.branch?.name || 'Bosh ombor'}</td>
-                <td className="px-6 py-4 text-right font-bold text-slate-900">
-                  {tx.type === 'IN' ? '+' : '-'}{tx.quantity}
+                <td className="px-5 py-3.5 font-medium text-slate-900">{tx.product?.name}</td>
+                <td className="px-5 py-3.5 text-slate-600">{tx.branch?.name || 'Bosh ombor'}</td>
+                <td className="px-5 py-3.5 text-right font-bold text-slate-900 whitespace-nowrap">
+                  {tx.type === 'IN' ? '+' : '-'}{tx.quantity}{' '}
+                  <span className="text-xs font-normal text-slate-500">{tx.product?.measurementUnit || ''}</span>
                 </td>
-                <td className="px-6 py-4 text-sm text-slate-500">{tx.notes}</td>
+                <td className="px-5 py-3.5 text-sm text-slate-500">{tx.notes}</td>
+                <td className="px-5 py-3.5 text-center whitespace-nowrap">
+                  <button
+                    type="button"
+                    onClick={() => setUndoTx(tx)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold text-rose-600 hover:bg-rose-50 transition-colors"
+                    title="Amaliyotni bekor qilish"
+                  >
+                    <RotateCcw size={13} /> Bekor qilish
+                  </button>
+                </td>
               </tr>
             ))}
           </tbody>
@@ -752,18 +1017,30 @@ export default function InventoryPage() {
                     <option value="pachka">Pachka</option>
                   </select>
                 </div>
-                
-                <div className="flex flex-col justify-end pb-2">
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input 
-                      type="checkbox" 
-                      className="w-4 h-4 text-primary-600 rounded"
-                      checked={newProduct.hasLifespan}
-                      onChange={e => setNewProduct({...newProduct, hasLifespan: e.target.checked})}
-                    />
-                    <span className="text-sm font-medium text-slate-700">Yaroqlilik muddati bormi?</span>
-                  </label>
+
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">Minimal qoldiq (ixtiyoriy)</label>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    placeholder="Masalan: 20"
+                    className="input-field"
+                    value={formatNumberInput(newProduct.minStock)}
+                    onChange={e => setNewProduct({...newProduct, minStock: parseNumberInput(e.target.value)})}
+                  />
                 </div>
+              </div>
+
+              <div>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input 
+                    type="checkbox" 
+                    className="w-4 h-4 text-primary-600 rounded"
+                    checked={newProduct.hasLifespan}
+                    onChange={e => setNewProduct({...newProduct, hasLifespan: e.target.checked})}
+                  />
+                  <span className="text-sm font-medium text-slate-700">Yaroqlilik muddati bormi?</span>
+                </label>
               </div>
 
               {newProduct.hasLifespan && (
@@ -787,6 +1064,92 @@ export default function InventoryPage() {
                 <button type="submit" className="btn-primary" disabled={loading}>{loading ? <Loader2 className="w-5 h-5 animate-spin mx-auto" /> : "Qo'shish"}</button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Minimal qoldiq tahrirlash Modal */}
+      {editingMinStock && (
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[60] flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-6">
+            <h2 className="text-lg font-bold text-slate-900 mb-1">Minimal qoldiq chegarasi</h2>
+            <p className="text-sm text-slate-500 mb-4">{editingMinStock.name}</p>
+            <form onSubmit={handleSaveMinStock} className="space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">
+                  Minimal miqdor ({editingMinStock.unit})
+                </label>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  className="input-field"
+                  placeholder="Bo'sh qoldirilsa o'chiriladi"
+                  value={formatNumberInput(editingMinStock.value)}
+                  onChange={e => setEditingMinStock({ ...editingMinStock, value: parseNumberInput(e.target.value) })}
+                  autoFocus
+                />
+                <p className="text-xs text-slate-500 mt-1">
+                  Qoldiq shu miqdorga teng yoki kam bo'lganda ogohlantirish chiqadi.
+                </p>
+              </div>
+              <div className="flex gap-3 justify-end">
+                <button type="button" onClick={() => setEditingMinStock(null)} className="btn-secondary">Bekor qilish</button>
+                <button type="submit" className="btn-primary" disabled={savingMinStock}>
+                  {savingMinStock ? <Loader2 className="w-4 h-4 animate-spin mx-auto" /> : 'Saqlash'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Amaliyotni bekor qilish tasdiqlash Modal */}
+      {undoTx && (
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[60] flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+                <RotateCcw size={20} />
+              </div>
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">Amaliyotni bekor qilish</h2>
+                <p className="text-sm text-slate-600 mt-1">
+                  Ushbu amaliyot o'chiriladi va ombor qoldig'i avtomatik avvalgi holatiga qaytariladi.
+                </p>
+              </div>
+            </div>
+            <div className="bg-slate-50 rounded-xl p-3.5 text-sm space-y-1 border border-slate-200">
+              <div className="flex justify-between">
+                <span className="text-slate-500">Mahsulot:</span>
+                <span className="font-semibold text-slate-900">{undoTx.product?.name}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Miqdor:</span>
+                <span className="font-semibold text-slate-900">
+                  {undoTx.type === 'IN' ? '+' : '-'}{undoTx.quantity} {undoTx.product?.measurementUnit || ''}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Filial:</span>
+                <span className="font-semibold text-slate-900">{undoTx.branch?.name || 'Bosh ombor'}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Sana:</span>
+                <span className="font-semibold text-slate-900">{format(new Date(undoTx.createdAt), 'dd.MM.yyyy HH:mm')}</span>
+              </div>
+            </div>
+            <div className="flex gap-3 justify-end">
+              <button type="button" onClick={() => setUndoTx(null)} className="btn-secondary" disabled={undoLoading}>Yopish</button>
+              <button
+                type="button"
+                onClick={handleUndoTransaction}
+                disabled={undoLoading}
+                className="px-4 py-2 rounded-xl font-semibold text-sm bg-rose-600 hover:bg-rose-700 text-white transition-colors inline-flex items-center gap-1.5"
+              >
+                {undoLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <RotateCcw size={14} />}
+                Ha, bekor qilish
+              </button>
+            </div>
           </div>
         </div>
       )}
