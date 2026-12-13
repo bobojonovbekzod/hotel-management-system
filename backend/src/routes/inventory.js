@@ -131,6 +131,21 @@ router.get('/stock', async (req, res) => {
 
 // --- BOSH OMBORGA KIRIM QILISH (KIRIM) ---
 
+function parseOperationDate(dateStr) {
+  if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(String(dateStr).trim())) {
+    return new Date();
+  }
+  const clean = String(dateStr).trim();
+  const now = new Date();
+  const tashkentNow = new Date(now.getTime() + 5 * 60 * 60 * 1000);
+  const todayStr = tashkentNow.toISOString().slice(0, 10);
+  if (clean === todayStr) {
+    return now;
+  }
+  const parsed = new Date(`${clean}T07:00:00.000Z`);
+  return Number.isNaN(parsed.getTime()) ? now : parsed;
+}
+
 router.post('/stock/kirim', async (req, res) => {
   try {
     const { companyId, id: adminId, role } = req.user;
@@ -157,6 +172,8 @@ router.post('/stock/kirim', async (req, res) => {
       return res.status(400).json({ success: false, message: "Ma'lumotlar noto'g'ri yoki mahsulot tanlanmagan" });
     }
 
+    const opDate = parseOperationDate(req.body.date);
+
     const result = await prisma.$transaction(async (tx) => {
       const createdBatches = [];
 
@@ -166,7 +183,7 @@ router.post('/stock/kirim', async (req, res) => {
 
         let expirationDate = null;
         if (product.hasLifespan && product.lifespanDays) {
-          expirationDate = new Date();
+          expirationDate = new Date(opDate.getTime());
           expirationDate.setDate(expirationDate.getDate() + product.lifespanDays);
         }
 
@@ -177,6 +194,7 @@ router.post('/stock/kirim', async (req, res) => {
             productId: product.id,
             quantity: item.quantity,
             purchasePrice: item.purchasePrice,
+            purchaseDate: opDate,
             expirationDate
           }
         });
@@ -189,7 +207,8 @@ router.post('/stock/kirim', async (req, res) => {
             type: 'IN',
             quantity: item.quantity,
             adminId,
-            notes: req.body.notes || 'Bosh omborga kirim qilingan'
+            notes: req.body.notes || 'Bosh omborga kirim qilingan',
+            createdAt: opDate
           }
         });
 
@@ -256,6 +275,8 @@ router.post('/stock/transfer', async (req, res) => {
       }
     }
 
+    const opDate = parseOperationDate(req.body.date);
+
     const result = await prisma.$transaction(async (tx) => {
       const createdBatches = [];
 
@@ -291,6 +312,7 @@ router.post('/stock/transfer', async (req, res) => {
             branchId: parseInt(branchId),
             productId: item.productId,
             quantity: item.quantity,
+            purchaseDate: opDate,
             expirationDate: lastExpDate
           }
         });
@@ -303,7 +325,8 @@ router.post('/stock/transfer', async (req, res) => {
             type: 'TRANSFER',
             quantity: item.quantity,
             adminId,
-            notes: notes || "Filialga berildi"
+            notes: notes || "Filialga berildi",
+            createdAt: opDate
           }
         });
 

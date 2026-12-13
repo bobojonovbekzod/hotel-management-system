@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Package, Plus, History, Archive, AlertTriangle, Building2, ArrowDownLeft, ArrowUpRight, CheckCircle2, Info, Loader2, Trash2 } from 'lucide-react';
+import { Package, Plus, History, Archive, AlertTriangle, Building2, ArrowDownLeft, ArrowUpRight, ArrowLeftRight, CheckCircle2, Info, Loader2, Trash2 } from 'lucide-react';
 import api from '../../lib/api';
 import toast from 'react-hot-toast';
 import { format } from 'date-fns';
@@ -33,13 +33,17 @@ export default function InventoryPage() {
 
   const [branches, setBranches] = useState([]);
 
+  const getTodayDateString = () => format(new Date(), 'yyyy-MM-dd');
+
   // Multi-item Kirim Form
+  const [kirimDate, setKirimDate] = useState(getTodayDateString);
   const [kirimNotes, setKirimNotes] = useState('');
   const [kirimItems, setKirimItems] = useState([
     { productId: '', quantity: '', purchasePrice: '' }
   ]);
 
   // Multi-item Transfer Form
+  const [transferDate, setTransferDate] = useState(getTodayDateString);
   const [transferBranchId, setTransferBranchId] = useState('');
   const [transferNotes, setTransferNotes] = useState('');
   const [transferItems, setTransferItems] = useState([
@@ -141,6 +145,7 @@ export default function InventoryPage() {
       }
 
       const payload = {
+        date: kirimDate,
         items: validItems,
         notes: kirimNotes || 'Bosh omborga kirim qilingan'
       };
@@ -148,6 +153,7 @@ export default function InventoryPage() {
       const res = await api.post('/inventory/stock/kirim', payload);
       toast.success(res.data?.message || 'Bosh omborga kirim qilindi');
       setKirimItems([{ productId: '', quantity: '', purchasePrice: '' }]);
+      setKirimDate(getTodayDateString());
       setKirimNotes('');
       fetchData();
       setActiveTab('stock');
@@ -203,6 +209,7 @@ export default function InventoryPage() {
 
       const payload = {
         branchId: parseInt(transferBranchId),
+        date: transferDate,
         items: validItems,
         notes: transferNotes || 'Filialga berildi'
       };
@@ -211,6 +218,7 @@ export default function InventoryPage() {
       toast.success(res.data?.message || "Filialga muvaffaqiyatli o'tkazildi");
       setTransferItems([{ productId: '', quantity: '' }]);
       setTransferBranchId('');
+      setTransferDate(getTodayDateString());
       setTransferNotes('');
       fetchData();
       setActiveTab('stock');
@@ -332,6 +340,17 @@ export default function InventoryPage() {
           </div>
           
           <form onSubmit={handleKirim} className="space-y-4">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Kirim sanasi</label>
+              <input
+                type="date"
+                className="input-field font-medium text-slate-800"
+                value={kirimDate}
+                onChange={e => setKirimDate(e.target.value)}
+                required
+              />
+            </div>
+
             <div className="space-y-3">
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-500">
                 Kirim qilinadigan mahsulotlar ({kirimItems.length} ta)
@@ -429,19 +448,31 @@ export default function InventoryPage() {
           </h3>
           
           <form onSubmit={handleTransfer} className="space-y-4">
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Qaysi filialga jo'natiladi?</label>
-              <select 
-                className="input-field font-semibold text-slate-800"
-                value={transferBranchId}
-                onChange={e => setTransferBranchId(e.target.value)}
-                required
-              >
-                <option value="">-- Filialni tanlang --</option>
-                {branches.map(b => (
-                  <option key={b.id} value={b.id}>{b.name}</option>
-                ))}
-              </select>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">Qaysi filialga jo'natiladi?</label>
+                <select 
+                  className="input-field font-semibold text-slate-800"
+                  value={transferBranchId}
+                  onChange={e => setTransferBranchId(e.target.value)}
+                  required
+                >
+                  <option value="">-- Filialni tanlang --</option>
+                  {branches.map(b => (
+                    <option key={b.id} value={b.id}>{b.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">Chiqim sanasi</label>
+                <input
+                  type="date"
+                  className="input-field font-medium text-slate-800"
+                  value={transferDate}
+                  onChange={e => setTransferDate(e.target.value)}
+                  required
+                />
+              </div>
             </div>
 
             <div className="space-y-3">
@@ -636,7 +667,7 @@ export default function InventoryPage() {
           className={`px-4 py-3 font-medium text-sm transition-colors relative ${activeTab === 'incoming' ? 'text-primary-600' : 'text-slate-500 hover:text-slate-800'}`}
           onClick={() => setActiveTab('incoming')}
         >
-          <span className="flex items-center gap-2"><ArrowDownLeft size={18}/> Kirim qilish</span>
+          <span className="flex items-center gap-2"><ArrowLeftRight size={18}/> Kirim/Chiqim qilish</span>
           {activeTab === 'incoming' && <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-primary-500 rounded-t-full" />}
         </button>
         <button
