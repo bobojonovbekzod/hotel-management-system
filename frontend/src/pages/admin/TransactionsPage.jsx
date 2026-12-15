@@ -55,14 +55,18 @@ export default function TransactionsPage() {
     }
   };
 
-  // Umumiy jami summalarni hisoblash
-  const grandTotalIncome = groupedData.reduce((sum, group) => sum + group.stats.totalIncome, 0);
-  const grandTerminal = groupedData.reduce((sum, group) => sum + group.stats.terminal, 0);
-  const grandQrcode = groupedData.reduce((sum, group) => sum + group.stats.qrcode, 0);
-  const grandTransfer = groupedData.reduce((sum, group) => sum + group.stats.transfer, 0);
-  const grandPerechisleniya = groupedData.reduce((sum, group) => sum + (group.stats.perechisleniya || 0), 0);
-  const grandExpenses = groupedData.reduce((sum, group) => sum + group.stats.expenses, 0);
-  const grandCashBalance = groupedData.reduce((sum, group) => sum + group.stats.qoldiq, 0);
+  // Umumiy jami summalarni hisoblash (faqat smenalar — smenasiz xarajat/avanslar kunlik smena kassasini buzmasligi uchun alohida)
+  const shiftGroups = groupedData.filter(g => g.shift.id !== 'other');
+  const otherGroup = groupedData.find(g => g.shift.id === 'other');
+  const otherExpenses = otherGroup?.stats?.expenses || 0;
+
+  const grandTotalIncome = shiftGroups.reduce((sum, group) => sum + group.stats.totalIncome, 0);
+  const grandTerminal = shiftGroups.reduce((sum, group) => sum + group.stats.terminal, 0);
+  const grandQrcode = shiftGroups.reduce((sum, group) => sum + group.stats.qrcode, 0);
+  const grandTransfer = shiftGroups.reduce((sum, group) => sum + group.stats.transfer, 0);
+  const grandPerechisleniya = shiftGroups.reduce((sum, group) => sum + (group.stats.perechisleniya || 0), 0);
+  const grandExpenses = shiftGroups.reduce((sum, group) => sum + group.stats.expenses, 0);
+  const grandCashBalance = shiftGroups.reduce((sum, group) => sum + group.stats.qoldiq, 0);
 
   return (
     <div className="space-y-6">
@@ -146,6 +150,9 @@ export default function TransactionsPage() {
           <div className="p-4 text-center hover:bg-slate-50 transition-colors">
             <p className="text-[11px] font-bold uppercase text-slate-500 mb-1">Xarajatlar</p>
             <p className="text-lg font-bold text-rose-500">{grandExpenses.toLocaleString()}</p>
+            {otherExpenses > 0 && (
+              <p className="text-[10px] text-slate-400 mt-0.5">+ {otherExpenses.toLocaleString()} smenasiz</p>
+            )}
           </div>
 
           <div className={`p-4 text-center transition-colors ${grandCashBalance >= 0 ? 'bg-amber-500/10' : 'bg-red-500/10'}`}>
@@ -203,18 +210,36 @@ export default function TransactionsPage() {
                 </div>
 
                 {/* Smena qisqacha statistikasi */}
-                <div className="flex gap-4">
-                  <div className="text-right">
-                    <p className="text-[10px] font-bold uppercase text-slate-400">Jami tushum</p>
-                    <p className="font-bold text-slate-900">{group.stats.totalIncome.toLocaleString()} <span className="text-xs font-normal text-slate-500">so'm</span></p>
+                {group.shift.id === 'other' ? (
+                  <div className="flex gap-4">
+                    {group.stats.totalIncome > 0 && (
+                      <div className="text-right">
+                        <p className="text-[10px] font-bold uppercase text-slate-400">Jami tushum</p>
+                        <p className="font-bold text-slate-900">{group.stats.totalIncome.toLocaleString()} <span className="text-xs font-normal text-slate-500">so'm</span></p>
+                      </div>
+                    )}
+                    <div className="text-right">
+                      <p className="text-[10px] font-bold uppercase text-slate-400">Smenasiz xarajatlar</p>
+                      <p className="font-bold text-rose-600">
+                        {group.stats.expenses.toLocaleString()} <span className="text-xs font-normal text-slate-500">so'm</span>
+                      </p>
+                      <p className="text-[10px] text-slate-400">Smena kassasidan ayrilmaydi</p>
+                    </div>
                   </div>
-                  <div className="text-right pl-4 border-l border-slate-200">
-                    <p className="text-[10px] font-bold uppercase text-slate-400">Naqd qoldiq kassa</p>
-                    <p className={`font-bold ${group.stats.qoldiq >= 0 ? 'text-emerald-600' : 'text-red-500'}`}>
-                      {group.stats.qoldiq.toLocaleString()} <span className="text-xs font-normal text-slate-500">so'm</span>
-                    </p>
+                ) : (
+                  <div className="flex gap-4">
+                    <div className="text-right">
+                      <p className="text-[10px] font-bold uppercase text-slate-400">Jami tushum</p>
+                      <p className="font-bold text-slate-900">{group.stats.totalIncome.toLocaleString()} <span className="text-xs font-normal text-slate-500">so'm</span></p>
+                    </div>
+                    <div className="text-right pl-4 border-l border-slate-200">
+                      <p className="text-[10px] font-bold uppercase text-slate-400">Naqd qoldiq kassa</p>
+                      <p className={`font-bold ${group.stats.qoldiq >= 0 ? 'text-emerald-600' : 'text-red-500'}`}>
+                        {group.stats.qoldiq.toLocaleString()} <span className="text-xs font-normal text-slate-500">so'm</span>
+                      </p>
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
 
               {/* Tranzaksiyalar jadvali */}
