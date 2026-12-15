@@ -641,10 +641,18 @@ router.post('/', authenticate, async (req, res) => {
 
     let effectiveDate = new Date();
     if (date) {
-      effectiveDate = new Date(date);
+      const cleanDate = String(date).trim();
+      if (/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
+        const now = new Date();
+        const tashkentToday = new Date(now.getTime() + 5 * 60 * 60 * 1000).toISOString().slice(0, 10);
+        // Agar bugungi sana bo'lsa joriy vaqt, aks holda Toshkent 12:00 (07:00 UTC) — smena kuni 08:00 dan oldingi kunga tushib ketmasligi uchun
+        effectiveDate = cleanDate === tashkentToday ? now : new Date(`${cleanDate}T07:00:00.000Z`);
+      } else {
+        effectiveDate = new Date(date);
+      }
     } else if (month && typeof month === 'string' && month.includes('-')) {
       const [y, m] = month.split('-').map(Number);
-      effectiveDate = new Date(y, m - 1, 28, 12, 0, 0);
+      effectiveDate = new Date(Date.UTC(y, m - 1, 28, 7, 0, 0));
     }
 
     const tx = await prisma.payrollTransaction.create({
