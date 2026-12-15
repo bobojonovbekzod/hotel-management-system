@@ -151,7 +151,7 @@ export default function TransactionsPage() {
             <p className="text-[11px] font-bold uppercase text-slate-500 mb-1">Xarajatlar</p>
             <p className="text-lg font-bold text-rose-500">{grandExpenses.toLocaleString()}</p>
             {otherExpenses > 0 && (
-              <p className="text-[10px] text-slate-400 mt-0.5">+ {otherExpenses.toLocaleString()} smenasiz</p>
+              <p className="text-xs font-bold text-red-600 mt-1">+ {otherExpenses.toLocaleString()} smenasiz</p>
             )}
           </div>
 
@@ -219,11 +219,11 @@ export default function TransactionsPage() {
                       </div>
                     )}
                     <div className="text-right">
-                      <p className="text-[10px] font-bold uppercase text-slate-400">Smenasiz xarajatlar</p>
-                      <p className="font-bold text-rose-600">
-                        {group.stats.expenses.toLocaleString()} <span className="text-xs font-normal text-slate-500">so'm</span>
+                      <p className="text-[10px] font-bold uppercase text-red-600">Smenasiz xarajatlar</p>
+                      <p className="font-bold text-red-600">
+                        {group.stats.expenses.toLocaleString()} <span className="text-xs font-semibold text-red-500">so'm</span>
                       </p>
-                      <p className="text-[10px] text-slate-400">Smena kassasidan ayrilmaydi</p>
+                      <p className="text-[11px] font-bold text-red-500">Smena kassasidan ayrilmaydi</p>
                     </div>
                   </div>
                 ) : (
