@@ -23,6 +23,7 @@ export default function OwnerDashboard() {
   const [shiftPage, setShiftPage] = useState(1);
   const [sortConfig, setSortConfig] = useState({ key: null, direction: 'desc' });
   const [kommunalExpanded, setKommunalExpanded] = useState(false);
+  const [loyaltyBranchesExpanded, setLoyaltyBranchesExpanded] = useState(false);
 
   useEffect(() => {
     fetchBranches();
@@ -977,41 +978,60 @@ export default function OwnerDashboard() {
                 </div>
               </div>
 
-              {/* Filiallar kesimida (Barcha filiallar tanlanganda) */}
+              {/* Filiallar kesimida — default yopilgan accordion */}
               {!selectedBranch && data.guestLoyalty.byBranch?.length > 1 && (
-                <div className="overflow-x-auto pt-2 border-t border-slate-100">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr>
-                        <th className="table-th">Filial</th>
-                        <th className="table-th text-right">Jami</th>
-                        <th className="table-th text-right">Doimiy</th>
-                        <th className="table-th text-right">Yangi</th>
-                        <th className="table-th text-right">Doimiy ulushi</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data.guestLoyalty.byBranch.map((br) => (
-                        <tr key={br.branchId} className="table-row">
-                          <td className="table-td font-medium text-slate-800">{br.branchName}</td>
-                          <td className="table-td text-right text-slate-600 font-medium">{br.totalVisits.toLocaleString()}</td>
-                          <td className="table-td text-right font-semibold text-emerald-600">{br.repeatVisits.toLocaleString()}</td>
-                          <td className="table-td text-right font-medium text-blue-600">{br.newVisits.toLocaleString()}</td>
-                          <td className="table-td text-right">
-                            <div className="inline-flex items-center gap-2.5 justify-end">
-                              <div className="w-20 h-1.5 rounded-full bg-blue-100 overflow-hidden hidden sm:block">
-                                <div
-                                  className="h-full bg-emerald-500 rounded-full"
-                                  style={{ width: `${Math.min(100, br.repeatPct)}%` }}
-                                />
-                              </div>
-                              <span className="font-bold text-emerald-700 min-w-[44px] text-right">{br.repeatPct}%</span>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                <div className="pt-2 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => setLoyaltyBranchesExpanded((prev) => !prev)}
+                    className="w-full flex items-center justify-between py-2 px-3 rounded-xl bg-slate-50 hover:bg-slate-100/80 transition-colors text-xs font-semibold text-slate-700"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Building2 size={14} className="text-primary-500" />
+                      Filiallar kesimida ({data.guestLoyalty.byBranch.length} ta filial)
+                    </span>
+                    <ChevronRight
+                      size={16}
+                      className={`text-slate-400 transition-transform duration-200 ${loyaltyBranchesExpanded ? 'rotate-90' : ''}`}
+                    />
+                  </button>
+
+                  {loyaltyBranchesExpanded && (
+                    <div className="overflow-x-auto mt-3">
+                      <table className="w-full text-sm">
+                        <thead>
+                          <tr>
+                            <th className="table-th">Filial</th>
+                            <th className="table-th text-right">Jami</th>
+                            <th className="table-th text-right">Doimiy</th>
+                            <th className="table-th text-right">Yangi</th>
+                            <th className="table-th text-right">Doimiy ulushi</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {data.guestLoyalty.byBranch.map((br) => (
+                            <tr key={br.branchId} className="table-row">
+                              <td className="table-td font-medium text-slate-800">{br.branchName}</td>
+                              <td className="table-td text-right text-slate-600 font-medium">{br.totalVisits.toLocaleString()}</td>
+                              <td className="table-td text-right font-semibold text-emerald-600">{br.repeatVisits.toLocaleString()}</td>
+                              <td className="table-td text-right font-medium text-blue-600">{br.newVisits.toLocaleString()}</td>
+                              <td className="table-td text-right">
+                                <div className="inline-flex items-center gap-2.5 justify-end">
+                                  <div className="w-20 h-1.5 rounded-full bg-blue-100 overflow-hidden hidden sm:block">
+                                    <div
+                                      className="h-full bg-emerald-500 rounded-full"
+                                      style={{ width: `${Math.min(100, br.repeatPct)}%` }}
+                                    />
+                                  </div>
+                                  <span className="font-bold text-emerald-700 min-w-[44px] text-right">{br.repeatPct}%</span>
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
