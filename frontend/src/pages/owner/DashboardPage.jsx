@@ -896,7 +896,7 @@ export default function OwnerDashboard() {
                   <div className="pointer-events-none opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-150 absolute left-0 sm:left-1/2 sm:-translate-x-1/2 top-full mt-2 z-30 w-72 sm:w-80 p-3.5 rounded-xl bg-slate-900 text-slate-100 text-xs leading-relaxed shadow-xl border border-slate-700 font-normal">
                     <p className="font-bold text-white mb-1.5">Qanday hisoblanadi?</p>
                     <ul className="space-y-1 text-slate-300 list-disc pl-4">
-                      <li>Faqat <b>tanlangan davr</b> ({isCustomRange ? rangeTag : `${months[month - 1]} ${year}`}) ichidagi <b>kunlik</b> tashriflar sanaladi.</li>
+                      <li>Faqat <b>tanlangan davr</b> ({isCustomRange ? rangeTag : `${months[month - 1]} ${year}`}) ichidagi tashriflar sanaladi (oylik ijarachilarsiz).</li>
                       <li><b>Doimiy (takroriy):</b> avval istalgan filialda kamida 1 marta kelgan mehmon (pasport / ID bo'yicha).</li>
                       <li><b>Yangi:</b> tizimda birinchi marta kelgan mehmon.</li>
                       <li>Oylik ijarachilar va bekor qilingan bronlar kiritilmaydi.</li>
@@ -905,11 +905,11 @@ export default function OwnerDashboard() {
                 </span>
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                Faqat kunlik mehmonlar bo'yicha (ijarachilar hisobga olinmagan) · {isCustomRange ? rangeTag : `${months[month - 1]} ${year}`}
+                Ijarachilar hisobga olinmagan · {isCustomRange ? rangeTag : `${months[month - 1]} ${year}`}
               </p>
             </div>
             <div className="text-xs font-semibold text-slate-500">
-              Jami kunlik tashriflar: <span className="text-slate-900 font-bold">{(data.guestLoyalty.totalVisits || 0).toLocaleString()} ta</span>
+              Jami tashriflar: <span className="text-slate-900 font-bold">{(data.guestLoyalty.totalVisits || 0).toLocaleString()} ta</span>
             </div>
           </div>
 
@@ -948,7 +948,7 @@ export default function OwnerDashboard() {
                 <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/70">
                   <div className="flex items-center justify-between mb-1">
                     <span className="text-xs font-semibold text-slate-600 flex items-center gap-1.5">
-                      <Users size={15} /> Jami kunlik tashrif
+                      <Users size={15} /> Jami tashriflar
                     </span>
                   </div>
                   <p className="text-2xl font-extrabold text-slate-900">
