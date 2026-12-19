@@ -7,7 +7,7 @@ import api from '../../lib/api';
 import { useAuth } from '../../contexts/AuthContext';
 import toast from 'react-hot-toast';
 import { format } from 'date-fns';
-import { DollarSign, TrendingUp, LogOut, CheckCircle, Clock, Building2, ClipboardList, Wallet, Smartphone, CreditCard, ArrowUp, ArrowDown, ArrowUpDown, ArrowRightLeft, Landmark, ChevronRight } from 'lucide-react';
+import { DollarSign, TrendingUp, LogOut, CheckCircle, Clock, Building2, ClipboardList, Wallet, Smartphone, CreditCard, ArrowUp, ArrowDown, ArrowUpDown, ArrowRightLeft, Landmark, ChevronRight, Users, UserCheck, UserPlus } from 'lucide-react';
 import ActiveIssuesBar from '../../components/admin/ActiveIssuesBar';
 
 export default function OwnerDashboard() {
@@ -874,6 +874,130 @@ export default function OwnerDashboard() {
               </tbody>
             </table>
           </div>
+        </div>
+      )}
+
+      {/* Doimiy (takroriy) mijozlar salmog'i — faqat Owner uchun */}
+      {isOwner && data?.guestLoyalty && (
+        <div className="card mt-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-5">
+            <div>
+              <h3 className="text-lg font-bold text-slate-900 tracking-tight flex items-center gap-2">
+                <Users size={20} className="text-primary-500" /> Doimiy mijozlar salmog'i
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Faqat kunlik mehmonlar bo'yicha (ijarachilar hisobga olinmagan) · {isCustomRange ? rangeTag : `${months[month - 1]} ${year}`}
+              </p>
+            </div>
+            <div className="text-xs font-semibold text-slate-500">
+              Jami kunlik tashriflar: <span className="text-slate-900 font-bold">{(data.guestLoyalty.totalVisits || 0).toLocaleString()} ta</span>
+            </div>
+          </div>
+
+          {data.guestLoyalty.totalVisits === 0 ? (
+            <div className="text-center py-6 text-sm text-slate-500">
+              Tanlangan davr uchun kunlik mehmonlar ma'lumoti topilmadi
+            </div>
+          ) : (
+            <div className="space-y-5">
+              {/* 3 ta asosiy ko'rsatkich */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="p-4 rounded-xl border border-emerald-200/80 bg-emerald-50/60">
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-xs font-semibold text-emerald-700 flex items-center gap-1.5">
+                      <UserCheck size={15} /> Doimiy (takroriy)
+                    </span>
+                    <span className="text-xs font-bold text-emerald-700 bg-white px-2 py-0.5 rounded-md border border-emerald-200/70">
+                      {(data.guestLoyalty.repeatVisits || 0).toLocaleString()} ta
+                    </span>
+                  </div>
+                  <p className="text-2xl font-extrabold text-emerald-700">{data.guestLoyalty.repeatPct}%</p>
+                </div>
+
+                <div className="p-4 rounded-xl border border-blue-200/80 bg-blue-50/60">
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-xs font-semibold text-blue-700 flex items-center gap-1.5">
+                      <UserPlus size={15} /> Yangi mehmonlar
+                    </span>
+                    <span className="text-xs font-bold text-blue-700 bg-white px-2 py-0.5 rounded-md border border-blue-200/70">
+                      {(data.guestLoyalty.newVisits || 0).toLocaleString()} ta
+                    </span>
+                  </div>
+                  <p className="text-2xl font-extrabold text-blue-700">{data.guestLoyalty.newPct}%</p>
+                </div>
+
+                <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/70">
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-xs font-semibold text-slate-600 flex items-center gap-1.5">
+                      <Users size={15} /> Jami kunlik tashrif
+                    </span>
+                  </div>
+                  <p className="text-2xl font-extrabold text-slate-900">
+                    {(data.guestLoyalty.totalVisits || 0).toLocaleString()} <span className="text-xs font-medium text-slate-500">ta</span>
+                  </p>
+                </div>
+              </div>
+
+              {/* 100% nisbat chiziqchasi */}
+              <div>
+                <div className="w-full h-3 rounded-full bg-blue-500/85 overflow-hidden flex">
+                  <div
+                    className="h-full bg-emerald-500 transition-all duration-500"
+                    style={{ width: `${Math.min(100, Math.max(0, data.guestLoyalty.repeatPct || 0))}%` }}
+                    title={`Doimiy: ${data.guestLoyalty.repeatPct}%`}
+                  />
+                </div>
+                <div className="flex items-center justify-between text-[11px] font-semibold mt-1.5">
+                  <span className="text-emerald-700 flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block" />
+                    Doimiy: {data.guestLoyalty.repeatPct}% ({(data.guestLoyalty.repeatVisits || 0).toLocaleString()})
+                  </span>
+                  <span className="text-blue-700 flex items-center gap-1.5">
+                    Yangi: {data.guestLoyalty.newPct}% ({(data.guestLoyalty.newVisits || 0).toLocaleString()})
+                    <span className="w-2.5 h-2.5 rounded-full bg-blue-500 inline-block" />
+                  </span>
+                </div>
+              </div>
+
+              {/* Filiallar kesimida (Barcha filiallar tanlanganda) */}
+              {!selectedBranch && data.guestLoyalty.byBranch?.length > 1 && (
+                <div className="overflow-x-auto pt-2 border-t border-slate-100">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr>
+                        <th className="table-th">Filial</th>
+                        <th className="table-th text-right">Jami</th>
+                        <th className="table-th text-right">Doimiy</th>
+                        <th className="table-th text-right">Yangi</th>
+                        <th className="table-th text-right">Doimiy ulushi</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.guestLoyalty.byBranch.map((br) => (
+                        <tr key={br.branchId} className="table-row">
+                          <td className="table-td font-medium text-slate-800">{br.branchName}</td>
+                          <td className="table-td text-right text-slate-600 font-medium">{br.totalVisits.toLocaleString()}</td>
+                          <td className="table-td text-right font-semibold text-emerald-600">{br.repeatVisits.toLocaleString()}</td>
+                          <td className="table-td text-right font-medium text-blue-600">{br.newVisits.toLocaleString()}</td>
+                          <td className="table-td text-right">
+                            <div className="inline-flex items-center gap-2.5 justify-end">
+                              <div className="w-20 h-1.5 rounded-full bg-blue-100 overflow-hidden hidden sm:block">
+                                <div
+                                  className="h-full bg-emerald-500 rounded-full"
+                                  style={{ width: `${Math.min(100, br.repeatPct)}%` }}
+                                />
+                              </div>
+                              <span className="font-bold text-emerald-700 min-w-[44px] text-right">{br.repeatPct}%</span>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 

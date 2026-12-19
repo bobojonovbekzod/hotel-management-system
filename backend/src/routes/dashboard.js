@@ -645,6 +645,97 @@ router.get('/summary', authenticate, authorize('owner', 'director', 'supervisor'
       }
     }
 
+    // Doimiy (takroriy) mijozlar salmog'i — faqat owner/superadmin uchun, faqat kunlik (daily) mehmonlar (ijarachilarsiz)
+    let guestLoyalty = null;
+    if (['owner', 'superadmin'].includes(req.user.role)) {
+      const loyaltyRows = await prisma.$queryRaw`
+        WITH all_daily AS (
+          SELECT
+            b.id,
+            b."branchId",
+            b."primaryGuestId",
+            b."checkIn",
+            NULLIF(UPPER(REGEXP_REPLACE(COALESCE(g."passportNumber", ''), '\\s+', '', 'g')), '') AS norm_pass
+          FROM bookings b
+          JOIN guests g ON g.id = b."primaryGuestId"
+          WHERE b."companyId" = ${req.user.companyId}
+            AND b."bookingType" != 'monthly'
+            AND b.status != 'cancelled'
+            AND b."checkIn" <= ${endDate}
+        ),
+        tagged AS (
+          SELECT
+            id,
+            "branchId",
+            "primaryGuestId",
+            "checkIn",
+            norm_pass,
+            MIN("checkIn") OVER (PARTITION BY "primaryGuestId") AS first_by_id,
+            MIN(id) OVER (PARTITION BY "primaryGuestId", "checkIn") AS first_id_same_time,
+            CASE WHEN norm_pass IS NOT NULL THEN MIN("checkIn") OVER (PARTITION BY norm_pass) ELSE NULL END AS first_by_pass,
+            CASE WHEN norm_pass IS NOT NULL THEN MIN(id) OVER (PARTITION BY norm_pass, "checkIn") ELSE NULL END AS first_pass_id_same_time
+          FROM all_daily
+        ),
+        period_visits AS (
+          SELECT
+            t."branchId",
+            t."primaryGuestId",
+            t.norm_pass,
+            (
+              t."checkIn" > t.first_by_id
+              OR (t."checkIn" = t.first_by_id AND t.id > t.first_id_same_time)
+              OR (
+                t.first_by_pass IS NOT NULL
+                AND (t."checkIn" > t.first_by_pass OR (t."checkIn" = t.first_by_pass AND t.id > t.first_pass_id_same_time))
+              )
+            ) AS is_repeat
+          FROM tagged t
+          WHERE t."checkIn" >= ${startDate}
+            AND t."checkIn" <= ${endDate}
+            AND (${targetBranchId}::int IS NULL OR t."branchId" = ${targetBranchId}::int)
+        )
+        SELECT
+          pv."branchId" AS "branchId",
+          br.name AS "branchName",
+          COUNT(*)::int AS "totalVisits",
+          COUNT(*) FILTER (WHERE pv.is_repeat)::int AS "repeatVisits",
+          COUNT(*) FILTER (WHERE NOT pv.is_repeat)::int AS "newVisits",
+          COUNT(DISTINCT COALESCE(pv.norm_pass, 'id:' || pv."primaryGuestId"::text))::int AS "uniqueGuests"
+        FROM period_visits pv
+        JOIN branches br ON br.id = pv."branchId"
+        GROUP BY pv."branchId", br.name
+        ORDER BY "totalVisits" DESC
+      `;
+
+      const totalVisits = loyaltyRows.reduce((s, r) => s + Number(r.totalVisits || 0), 0);
+      const repeatVisits = loyaltyRows.reduce((s, r) => s + Number(r.repeatVisits || 0), 0);
+      const newVisits = loyaltyRows.reduce((s, r) => s + Number(r.newVisits || 0), 0);
+      const uniqueGuests = loyaltyRows.reduce((s, r) => s + Number(r.uniqueGuests || 0), 0);
+
+      guestLoyalty = {
+        totalVisits,
+        repeatVisits,
+        newVisits,
+        uniqueGuests,
+        repeatPct: totalVisits > 0 ? Number(((repeatVisits / totalVisits) * 100).toFixed(1)) : 0,
+        newPct: totalVisits > 0 ? Number(((newVisits / totalVisits) * 100).toFixed(1)) : 0,
+        byBranch: loyaltyRows.map((r) => {
+          const tot = Number(r.totalVisits || 0);
+          const rep = Number(r.repeatVisits || 0);
+          const nw = Number(r.newVisits || 0);
+          return {
+            branchId: r.branchId,
+            branchName: r.branchName,
+            totalVisits: tot,
+            repeatVisits: rep,
+            newVisits: nw,
+            repeatPct: tot > 0 ? Number(((rep / tot) * 100).toFixed(1)) : 0,
+            newPct: tot > 0 ? Number(((nw / tot) * 100).toFixed(1)) : 0,
+          };
+        }),
+      };
+    }
+
     res.json({
       success: true,
       data: {
@@ -663,6 +754,7 @@ router.get('/summary', authenticate, authorize('owner', 'director', 'supervisor'
           todayCheckouts,
         },
         comparison,
+        guestLoyalty,
 
         monthlyShifts,
         roomOccupancyByType,
