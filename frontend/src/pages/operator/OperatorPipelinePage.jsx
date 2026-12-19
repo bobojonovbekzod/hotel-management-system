@@ -417,9 +417,9 @@ export default function OperatorPipelinePage() {
   };
 
   const handleSaveRevenue = async () => {
-    if (!activeLeadModal || isSavingRevenue) return;
+    if (!activeLeadModal || isSavingRevenue) return true;
     const numRevenue = parseFloat(revenueInput) || 0;
-    if (Number(activeLeadModal.revenue || 0) === numRevenue) return;
+    if (Number(activeLeadModal.revenue || 0) === numRevenue) return true;
 
     setIsSavingRevenue(true);
     const newTimelineItem = {
@@ -429,62 +429,66 @@ export default function OperatorPipelinePage() {
       time: 'Hozir'
     };
 
-    const updatedTimeline = [newTimelineItem, ...(activeLeadModal.timeline || [])];
-    const updatedLead = {
-      ...activeLeadModal,
-      revenue: numRevenue,
-      timeline: updatedTimeline
-    };
+    const targetId = activeLeadModal.id;
+    const targetDbId = activeLeadModal.dbId;
 
-    setActiveLeadModal(updatedLead);
-    setLeads(prev => prev.map(l => (l.id === activeLeadModal.id || l.dbId === activeLeadModal.dbId) ? updatedLead : l));
+    setActiveLeadModal(prev => (prev && (prev.id === targetId || prev.dbId === targetDbId))
+      ? { ...prev, revenue: numRevenue, timeline: [newTimelineItem, ...(prev.timeline || [])] }
+      : prev);
+    setLeads(prev => prev.map(l => (l.id === targetId || l.dbId === targetDbId)
+      ? { ...l, revenue: numRevenue, timeline: [newTimelineItem, ...(l.timeline || [])] }
+      : l));
 
     try {
-      const dbId = activeLeadModal.dbId || activeLeadModal.id;
+      const dbId = targetDbId || targetId;
       const cleanId = String(dbId).replace('Lead #', '');
       await api.patch(`/leads/${cleanId}`, { revenue: numRevenue });
       toast.success(`Taxminiy summa saqlandi: ${numRevenue.toLocaleString()} so'm`);
+      return true;
     } catch (err) {
       console.error('Error saving revenue:', err);
       toast.error("Summani saqlashda xatolik yuz berdi");
+      return false;
     } finally {
       setIsSavingRevenue(false);
     }
   };
 
   const toDatetimeLocalValue = (val) => {
-    if (!val) return '';
-    const d = new Date(val);
-    if (isNaN(d.getTime())) return '';
+    const d = parseLeadDate(val);
+    if (!d) return '';
     const pad = (n) => String(n).padStart(2, '0');
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
   };
 
   const handleSaveCreatedAt = async () => {
-    if (!activeLeadModal || !createdAtInput || isSavingCreatedAt) return;
+    if (!activeLeadModal || !createdAtInput || isSavingCreatedAt) return null;
     const parsed = new Date(createdAtInput);
     if (isNaN(parsed.getTime())) {
       toast.error("Sana noto'g'ri kiritilgan");
-      return;
+      return null;
     }
     setIsSavingCreatedAt(true);
     const isoDate = parsed.toISOString();
+    const targetId = activeLeadModal.id;
+    const targetDbId = activeLeadModal.dbId;
     try {
-      const dbId = activeLeadModal.dbId || activeLeadModal.id;
+      const dbId = targetDbId || targetId;
       const cleanId = String(dbId).replace('Lead #', '');
       await api.patch(`/leads/${cleanId}`, { createdAt: isoDate });
-      const updatedLead = {
-        ...activeLeadModal,
-        rawCreatedAt: isoDate,
-        createdAt: isoDate
-      };
-      setActiveLeadModal(updatedLead);
-      setLeads(prev => prev.map(l => (l.id === activeLeadModal.id || l.dbId === activeLeadModal.dbId) ? updatedLead : l));
+      setActiveLeadModal(prev => (prev && (prev.id === targetId || prev.dbId === targetDbId))
+        ? { ...prev, rawCreatedAt: isoDate, createdAt: isoDate }
+        : prev);
+      setLeads(prev => prev.map(l => (l.id === targetId || l.dbId === targetDbId)
+        ? { ...l, rawCreatedAt: isoDate, createdAt: isoDate }
+        : l));
       setEditingCreatedAt(false);
       toast.success("Qo'shilgan sana yangilandi");
+      return isoDate;
     } catch (err) {
       console.error('Error updating createdAt:', err);
       toast.error("Sanani saqlashda xatolik yuz berdi");
+      return null;
     } finally {
       setIsSavingCreatedAt(false);
     }
@@ -599,35 +603,53 @@ export default function OperatorPipelinePage() {
 
   const handleAddNote = async (e) => {
     e.preventDefault();
-    if (!newNoteText.trim() || !activeLeadModal) return;
+    if (!activeLeadModal) return;
 
-    const newTimelineItem = {
-      id: Date.now(),
-      type: 'note',
-      text: newNoteText,
-      time: 'Hozir'
-    };
-
-    const updatedTimeline = [newTimelineItem, ...(activeLeadModal.timeline || [])];
-    const updatedNotes = activeLeadModal.notes ? `${activeLeadModal.notes}\n${newNoteText}` : newNoteText;
-
-    const updatedLead = {
-      ...activeLeadModal,
-      notes: updatedNotes,
-      timeline: updatedTimeline
-    };
-
-    setActiveLeadModal(updatedLead);
-    setLeads(prev => prev.map(l => (l.id === activeLeadModal.id || l.dbId === activeLeadModal.dbId) ? updatedLead : l));
-    setNewNoteText('');
-
-    try {
-      const dbId = activeLeadModal.dbId || activeLeadModal.id;
-      await api.patch(`/leads/${dbId}`, { notes: updatedNotes });
-      toast.success("Izoh saqlandi!");
-    } catch (err) {
-      console.error('Error saving note:', err);
+    if (editingCreatedAt) {
+      const savedDate = await handleSaveCreatedAt();
+      if (!savedDate) return;
     }
+
+    const numRevenue = parseFloat(revenueInput) || 0;
+    if (Number(activeLeadModal.revenue || 0) !== numRevenue) {
+      const savedRevenue = await handleSaveRevenue();
+      if (!savedRevenue) return;
+    }
+
+    if (newNoteText.trim()) {
+      const noteText = newNoteText;
+      const newTimelineItem = {
+        id: Date.now(),
+        type: 'note',
+        text: noteText,
+        time: 'Hozir'
+      };
+
+      const updatedNotes = activeLeadModal.notes ? `${activeLeadModal.notes}\n${noteText}` : noteText;
+      const targetId = activeLeadModal.id;
+      const targetDbId = activeLeadModal.dbId;
+
+      setActiveLeadModal(prev => (prev && (prev.id === targetId || prev.dbId === targetDbId))
+        ? { ...prev, notes: updatedNotes, timeline: [newTimelineItem, ...(prev.timeline || [])] }
+        : prev);
+      setLeads(prev => prev.map(l => (l.id === targetId || l.dbId === targetDbId)
+        ? { ...l, notes: updatedNotes, timeline: [newTimelineItem, ...(l.timeline || [])] }
+        : l));
+      setNewNoteText('');
+
+      try {
+        const dbId = targetDbId || targetId;
+        const cleanId = String(dbId).replace('Lead #', '');
+        await api.patch(`/leads/${cleanId}`, { notes: updatedNotes });
+        toast.success("Izoh saqlandi!");
+      } catch (err) {
+        console.error('Error saving note:', err);
+        toast.error("Izohni saqlashda xatolik yuz berdi");
+        return;
+      }
+    }
+
+    setActiveLeadModal(null);
   };
 
   const handleCreateLead = async (e) => {
@@ -1033,6 +1055,14 @@ export default function OperatorPipelinePage() {
                           type="datetime-local"
                           value={createdAtInput}
                           onChange={(e) => setCreatedAtInput(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleSaveCreatedAt();
+                            } else if (e.key === 'Escape') {
+                              setEditingCreatedAt(false);
+                            }
+                          }}
                           className="flex-1 min-w-0 bg-slate-50 border border-blue-300 rounded-lg px-2 py-1.5 text-[11px] font-mono text-slate-800 focus:outline-none focus:border-blue-500"
                         />
                         <button
@@ -1236,8 +1266,11 @@ export default function OperatorPipelinePage() {
                   />
                   <button
                     type="submit"
-                    className="px-5 py-2.5 bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold rounded-xl shadow-xs flex items-center gap-1.5 active:scale-95 transition-all"
-                   disabled={loading}>{loading ? <Loader2 className="w-5 h-5 animate-spin mx-auto" /> : 'Saqlash'}</button>
+                    className="px-5 py-2.5 bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold rounded-xl shadow-xs flex items-center gap-1.5 active:scale-95 transition-all disabled:opacity-50"
+                    disabled={loading || isSavingCreatedAt}
+                  >
+                    {(loading || isSavingCreatedAt) ? <Loader2 className="w-5 h-5 animate-spin mx-auto" /> : 'Saqlash'}
+                  </button>
                 </form>
               </div>
 

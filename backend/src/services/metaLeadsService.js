@@ -125,32 +125,49 @@ async function leadgenExists(id) {
 }
 
 function getMetaToken(overrideToken) {
-  return (overrideToken || process.env.META_ACCESS_TOKEN || process.env.META_PAGE_ACCESS_TOKEN || '').trim();
+  return (overrideToken || process.env.META_ACCESS_TOKEN || process.env.META_PAGE_ACCESS_TOKEN || process.env.META_MARKETING_PAGE_TOKEN || '').trim();
+}
+
+function getCandidateMetaTokens(overrideToken) {
+  const list = overrideToken
+    ? [overrideToken]
+    : [process.env.META_ACCESS_TOKEN, process.env.META_PAGE_ACCESS_TOKEN, process.env.META_MARKETING_PAGE_TOKEN];
+  return [...new Set(list.map((t) => (t || '').trim()).filter(Boolean))];
 }
 
 async function fetchMetaLeadDetails(leadgenId, accessToken) {
   if (!leadgenId) return null;
   try {
-    const token = getMetaToken(accessToken);
-    if (!token) return null;
+    const tokens = getCandidateMetaTokens(accessToken);
+    if (!tokens.length) {
+      console.warn('[META-LEADS] Meta token topilmadi (META_ACCESS_TOKEN / META_PAGE_ACCESS_TOKEN)');
+      return null;
+    }
 
-    const res = await fetch(
-      `${GRAPH_BASE}/${leadgenId}?fields=id,created_time,field_data,ad_id,form_id&access_token=${encodeURIComponent(token)}`,
-      { signal: AbortSignal.timeout(15000) }
-    );
-    const data = await res.json();
-    console.log('📦 META GRAPH API LEAD DATA:', JSON.stringify(data, null, 2));
+    for (const token of tokens) {
+      const res = await fetch(
+        `${GRAPH_BASE}/${leadgenId}?fields=id,created_time,field_data,ad_id,form_id&access_token=${encodeURIComponent(token)}`,
+        { signal: AbortSignal.timeout(15000) }
+      );
+      const data = await res.json();
+      console.log('📦 META GRAPH API LEAD DATA:', JSON.stringify(data, null, 2));
 
-    if (data && data.field_data) {
-      const parsed = parseMetaFieldData(data.field_data, { allowTestDummy: true });
-      if (!parsed) return null;
-      return {
-        ...parsed,
-        leadgenId: String(leadgenId),
-        adId: data.ad_id || null,
-        formId: data.form_id || null,
-        createdTime: data.created_time ? new Date(data.created_time) : null
-      };
+      if (data && data.error) {
+        console.warn(`[META-LEADS] Leadgen ${leadgenId} Graph API xatosi:`, data.error.message || data.error);
+        continue;
+      }
+
+      if (data && data.field_data) {
+        const parsed = parseMetaFieldData(data.field_data, { allowTestDummy: true });
+        if (!parsed) return null;
+        return {
+          ...parsed,
+          leadgenId: String(leadgenId),
+          adId: data.ad_id || null,
+          formId: data.form_id || null,
+          createdTime: data.created_time ? new Date(data.created_time) : null
+        };
+      }
     }
   } catch (err) {
     console.error('Error fetching Meta lead details:', err.message);
@@ -194,23 +211,47 @@ async function createLeadFromCandidate(c, io) {
   return leadPayload;
 }
 
-async function syncMetaLeads({ io = null, limitForms = 20, limitLeads = 25 } = {}) {
-  const token = getMetaToken();
+async function fetchAllLeadForms(pageId, token, limitForms) {
+  const allForms = [];
+  let nextUrl = `${GRAPH_BASE}/${pageId}/leadgen_forms?fields=id,name,status,leads_count&limit=${limitForms}&access_token=${encodeURIComponent(token)}`;
+  for (let page = 0; page < 5 && nextUrl; page++) {
+    const formsRes = await fetch(nextUrl, { signal: AbortSignal.timeout(15000) });
+    const formsJson = await formsRes.json();
+    if (!formsRes.ok || formsJson.error) {
+      throw new Error(formsJson?.error?.message || `Meta forms HTTP ${formsRes.status}`);
+    }
+    if (Array.isArray(formsJson.data)) allForms.push(...formsJson.data);
+    nextUrl = formsJson.paging?.next || null;
+  }
+  return allForms;
+}
+
+async function syncMetaLeads({ io = null, limitForms = 100, limitLeads = 25 } = {}) {
+  const tokens = getCandidateMetaTokens();
   const pageId = (process.env.META_PAGE_ID || '').trim();
-  if (!token || !pageId) {
+  if (!tokens.length || !pageId) {
+    console.warn(`[META-LEADS-SYNC] Sozlama yetishmaydi: token=${tokens.length > 0}, pageId=${Boolean(pageId)}`);
     return { synced: 0, skipped: 0, formsChecked: 0, leads: [] };
   }
 
-  const formsRes = await fetch(
-    `${GRAPH_BASE}/${pageId}/leadgen_forms?fields=id,name,status,leads_count&limit=${limitForms}&access_token=${encodeURIComponent(token)}`,
-    { signal: AbortSignal.timeout(15000) }
-  );
-  const formsJson = await formsRes.json();
-  if (!formsRes.ok || formsJson.error) {
-    throw new Error(formsJson?.error?.message || `Meta forms HTTP ${formsRes.status}`);
+  let token = tokens[0];
+  let allForms = null;
+  let lastErr = null;
+  for (const t of tokens) {
+    try {
+      allForms = await fetchAllLeadForms(pageId, t, limitForms);
+      token = t;
+      break;
+    } catch (err) {
+      lastErr = err;
+      console.warn(`[META-LEADS-SYNC] Token bilan leadgen_forms o'qib bo'lmadi: ${err.message}`);
+    }
+  }
+  if (!allForms) {
+    throw lastErr || new Error('Meta leadgen_forms yuklanmadi');
   }
 
-  const forms = (formsJson.data || []).filter((f) => (f.leads_count || 0) > 0 || f.status === 'ACTIVE');
+  const forms = allForms.filter((f) => (f.leads_count || 0) > 0 || f.status === 'ACTIVE');
   const created = [];
   let skipped = 0;
 

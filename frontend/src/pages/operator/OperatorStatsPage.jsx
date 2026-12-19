@@ -507,8 +507,8 @@ export default function OperatorStatsPage() {
                   </span>
                 </div>
 
-                <div className="h-72 w-full pt-2">
-                  <ResponsiveContainer width="100%" height="100%">
+                <div className="h-72 w-full min-w-0 pt-2">
+                  <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
                     <BarChart 
                       data={stats.dailyBreakdown} 
                       margin={{ top: 10, right: 10, left: -20, bottom: 0 }}
@@ -613,8 +613,8 @@ export default function OperatorStatsPage() {
             <h3 className="font-semibold text-slate-800 flex items-center gap-2 mb-6">
               <BarChart3 className="w-5 h-5 text-blue-500" /> Oylik Lidlar Dinamikasi ({selectedYear})
             </h3>
-            <div className="h-64 w-full">
-              <ResponsiveContainer width="100%" height="100%">
+            <div className="h-64 w-full min-w-0">
+              <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
                 <BarChart data={stats.monthlyLeads} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
                   <XAxis 

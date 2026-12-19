@@ -489,3 +489,85 @@ html.dark audio {
   border-radius: 8px;
 }
 
+/* Yangi yil header bezaklari */
+@keyframes nySnowfall {
+  0% {
+    transform: translateY(-6px) translateX(0);
+  }
+  50% {
+    transform: translateY(34px) translateX(6px);
+  }
+  100% {
+    transform: translateY(72px) translateX(-4px);
+    opacity: 0;
+  }
+}
+
+@keyframes nySwing {
+  0%, 100% {
+    transform: rotate(-3.5deg);
+  }
+  50% {
+    transform: rotate(3.5deg);
+  }
+}
+
+@keyframes nyTwinkle {
+  0%, 100% {
+    opacity: 0.35;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+}
+
+.ny-snow {
+  animation: nySnowfall 7s linear infinite;
+}
+
+.ny-swing {
+  transform-origin: top center;
+  animation: nySwing 4.2s ease-in-out infinite;
+}
+
+.ny-twinkle {
+  animation: nyTwinkle 2.2s ease-in-out infinite;
+}
+
+@keyframes nySantaFly {
+  0% {
+    transform: translateX(-220px) translateY(3px);
+    opacity: 0;
+  }
+  1% {
+    opacity: 0.92;
+  }
+  4% {
+    transform: translateX(24vw) translateY(-3px);
+  }
+  8% {
+    transform: translateX(52vw) translateY(3px);
+  }
+  12% {
+    transform: translateX(78vw) translateY(-3px);
+  }
+  15% {
+    opacity: 0.92;
+  }
+  16.5% {
+    transform: translateX(calc(100vw + 220px)) translateY(2px);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(calc(100vw + 220px)) translateY(2px);
+    opacity: 0;
+  }
+}
+
+.ny-santa-fly {
+  animation: nySantaFly 120s linear infinite;
+}
+
+

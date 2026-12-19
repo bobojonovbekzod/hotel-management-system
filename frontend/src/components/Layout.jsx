@@ -51,6 +51,7 @@ import NotificationBell from './common/NotificationBell';
 import PendingTasksBanner from './common/PendingTasksBanner';
 import PendingGuestRequestsBanner from './common/PendingGuestRequestsBanner';
 import AIFloatingWidget from './common/AIFloatingWidget';
+import NewYearHeaderDecor from './common/NewYearHeaderDecor';
 
 
 const superadminNav = [
@@ -708,7 +709,8 @@ export default function Layout({ children }) {
       <div className="flex-1 flex flex-col overflow-hidden min-w-0 bg-slate-50">
         {/* Top bar - Dark like e-mehmon */}
         <header className="h-16 flex items-center justify-between px-6 flex-shrink-0 z-10 sticky top-0" style={{background: '#1a2a3a', borderBottom: '1px solid #111e2b'}}>
-          <div className="flex items-center gap-4">
+          <NewYearHeaderDecor />
+          <div className="flex items-center gap-4 relative z-10">
             <button
               className="lg:hidden p-1.5 -ml-1.5 text-slate-400 hover:text-white hover:bg-slate-700 rounded-lg transition-colors"
               onClick={() => setSidebarOpen(!sidebarOpen)}
@@ -721,7 +723,7 @@ export default function Layout({ children }) {
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-3.5">
+          <div className="flex items-center gap-3.5 relative z-10">
             {/* Dark / Light Theme Toggle Switch */}
             <button
               onClick={toggleTheme}
