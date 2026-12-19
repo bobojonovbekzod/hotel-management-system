@@ -7,7 +7,7 @@ import api from '../../lib/api';
 import { useAuth } from '../../contexts/AuthContext';
 import toast from 'react-hot-toast';
 import { format } from 'date-fns';
-import { DollarSign, TrendingUp, LogOut, CheckCircle, Clock, Building2, ClipboardList, Wallet, Smartphone, CreditCard, ArrowUp, ArrowDown, ArrowUpDown, ArrowRightLeft, Landmark, ChevronRight, Users, UserCheck, UserPlus } from 'lucide-react';
+import { DollarSign, TrendingUp, LogOut, CheckCircle, Clock, Building2, ClipboardList, Wallet, Smartphone, CreditCard, ArrowUp, ArrowDown, ArrowUpDown, ArrowRightLeft, Landmark, ChevronRight, Users, UserCheck, UserPlus, Info } from 'lucide-react';
 import ActiveIssuesBar from '../../components/admin/ActiveIssuesBar';
 
 export default function OwnerDashboard() {
@@ -884,6 +884,24 @@ export default function OwnerDashboard() {
             <div>
               <h3 className="text-lg font-bold text-slate-900 tracking-tight flex items-center gap-2">
                 <Users size={20} className="text-primary-500" /> Doimiy mijozlar salmog'i
+                <span className="relative group inline-flex items-center">
+                  <button
+                    type="button"
+                    className="text-slate-400 hover:text-primary-500 focus:text-primary-500 transition-colors p-0.5 rounded-full"
+                    aria-label="Hisoblash qoidasi"
+                  >
+                    <Info size={16} />
+                  </button>
+                  <div className="pointer-events-none opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-150 absolute left-0 sm:left-1/2 sm:-translate-x-1/2 top-full mt-2 z-30 w-72 sm:w-80 p-3.5 rounded-xl bg-slate-900 text-slate-100 text-xs leading-relaxed shadow-xl border border-slate-700 font-normal">
+                    <p className="font-bold text-white mb-1.5">Qanday hisoblanadi?</p>
+                    <ul className="space-y-1 text-slate-300 list-disc pl-4">
+                      <li>Faqat <b>tanlangan davr</b> ({isCustomRange ? rangeTag : `${months[month - 1]} ${year}`}) ichidagi <b>kunlik</b> tashriflar sanaladi.</li>
+                      <li><b>Doimiy (takroriy):</b> avval istalgan filialda kamida 1 marta kelgan mehmon (pasport / ID bo'yicha).</li>
+                      <li><b>Yangi:</b> tizimda birinchi marta kelgan mehmon.</li>
+                      <li>Oylik ijarachilar va bekor qilingan bronlar kiritilmaydi.</li>
+                    </ul>
+                  </div>
+                </span>
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
                 Faqat kunlik mehmonlar bo'yicha (ijarachilar hisobga olinmagan) · {isCustomRange ? rangeTag : `${months[month - 1]} ${year}`}
