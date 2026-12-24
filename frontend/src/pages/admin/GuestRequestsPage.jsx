@@ -666,9 +666,12 @@ export default function GuestRequestsPage() {
 
                 {/* Card Footer & Action Buttons */}
                 <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2 mt-2">
-                  <span className="text-[11px] text-slate-500 font-semibold flex items-center gap-1">
-                    <Clock size={12} className="text-slate-400" />
-                    {new Date(req.createdAt).toLocaleTimeString('uz-UZ', {
+                  <span className="text-[11px] text-slate-500 font-semibold flex items-center gap-1 whitespace-nowrap">
+                    <Clock size={12} className="text-slate-400 shrink-0" />
+                    {new Date(req.createdAt).toLocaleString('ru-RU', {
+                      day: '2-digit',
+                      month: '2-digit',
+                      year: 'numeric',
                       hour: '2-digit',
                       minute: '2-digit',
                       hour12: false,
