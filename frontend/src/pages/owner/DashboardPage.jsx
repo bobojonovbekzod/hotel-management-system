@@ -22,6 +22,7 @@ export default function OwnerDashboard() {
   const [endDate, setEndDate] = useState('');
   const [shiftPage, setShiftPage] = useState(1);
   const [sortConfig, setSortConfig] = useState({ key: null, direction: 'desc' });
+  const [loyaltySortConfig, setLoyaltySortConfig] = useState({ key: null, direction: 'desc' });
   const [kommunalExpanded, setKommunalExpanded] = useState(false);
   const [loyaltyBranchesExpanded, setLoyaltyBranchesExpanded] = useState(false);
 
@@ -158,6 +159,28 @@ export default function OwnerDashboard() {
     const bValue = b[key] || 0;
     if (aValue < bValue) return sortConfig.direction === 'asc' ? -1 : 1;
     if (aValue > bValue) return sortConfig.direction === 'asc' ? 1 : -1;
+    return 0;
+  });
+
+  const handleLoyaltySort = (key) => {
+    let direction = 'desc';
+    if (loyaltySortConfig.key === key && loyaltySortConfig.direction === 'desc') {
+      direction = 'asc';
+    }
+    setLoyaltySortConfig({ key, direction });
+  };
+
+  const renderLoyaltySortIcon = (key) => {
+    if (loyaltySortConfig.key !== key) return <ArrowUpDown size={14} className="text-slate-400 opacity-50 group-hover:opacity-100 transition-opacity" />;
+    return loyaltySortConfig.direction === 'asc' ? <ArrowUp size={14} className="text-primary-500" /> : <ArrowDown size={14} className="text-primary-500" />;
+  };
+
+  const sortedLoyaltyBranches = [...(data?.guestLoyalty?.byBranch || [])].sort((a, b) => {
+    if (!loyaltySortConfig.key) return 0;
+    const aVal = a[loyaltySortConfig.key] || 0;
+    const bVal = b[loyaltySortConfig.key] || 0;
+    if (aVal < bVal) return loyaltySortConfig.direction === 'asc' ? -1 : 1;
+    if (aVal > bVal) return loyaltySortConfig.direction === 'asc' ? 1 : -1;
     return 0;
   });
 
@@ -1005,11 +1028,18 @@ export default function OwnerDashboard() {
                             <th className="table-th text-right">Jami</th>
                             <th className="table-th text-right">Doimiy</th>
                             <th className="table-th text-right">Yangi</th>
-                            <th className="table-th text-right">Doimiy ulushi</th>
+                            <th
+                              className="table-th text-right cursor-pointer group select-none"
+                              onClick={() => handleLoyaltySort('repeatPct')}
+                            >
+                              <div className="flex items-center justify-end gap-1">
+                                Doimiy ulushi {renderLoyaltySortIcon('repeatPct')}
+                              </div>
+                            </th>
                           </tr>
                         </thead>
                         <tbody>
-                          {data.guestLoyalty.byBranch.map((br) => (
+                          {sortedLoyaltyBranches.map((br) => (
                             <tr key={br.branchId} className="table-row">
                               <td className="table-td font-medium text-slate-800">{br.branchName}</td>
                               <td className="table-td text-right text-slate-600 font-medium">{br.totalVisits.toLocaleString()}</td>
