@@ -145,6 +145,218 @@ function classifyInvestorExpense(rawCategoryName, paymentSource, categoryId) {
   };
 }
 
+function roundSalary(amount) {
+  if (!amount || Number.isNaN(amount)) return 0;
+  return Math.round(amount / 100) * 100;
+}
+
+async function computeMonthlyPayrollForInvestor({ companyId, branchIds, year, monthNum }) {
+  const nowUz = new Date(Date.now() + 5 * 60 * 60 * 1000);
+  const curYear = nowUz.getUTCFullYear();
+  const curMonth = nowUz.getUTCMonth() + 1;
+  if (year > curYear || (year === curYear && monthNum > curMonth)) {
+    return { totalEarned: 0, items: [] };
+  }
+
+  const startDate = new Date(year, monthNum - 1, 1);
+  const endDate = new Date(year, monthNum, 0, 23, 59, 59, 999);
+  const targetMonthStr = `${year}-${String(monthNum).padStart(2, '0')}`;
+  const branchFilter = Array.isArray(branchIds) && branchIds.length > 0
+    ? { branchId: branchIds.length === 1 ? branchIds[0] : { in: branchIds } }
+    : {};
+
+  const allUsers = await prisma.user.findMany({
+    where: {
+      companyId,
+      role: { notIn: ['owner', 'investor'] }
+    },
+    include: { branch: { select: { id: true, name: true, adminKpiTiers: true } } }
+  });
+
+  if (allUsers.length === 0) return { totalEarned: 0, items: [] };
+  const userIds = allUsers.map(u => u.id);
+
+  const [salaryHistories, shiftsStats, branchIncomeStats, attendanceRecords, cleaningStats, transactionStats] = await Promise.all([
+    prisma.userSalaryHistory.findMany({
+      where: { userId: { in: userIds }, month: targetMonthStr }
+    }),
+    prisma.shift.groupBy({
+      by: ['adminId', 'shiftType'],
+      where: {
+        adminId: { in: userIds },
+        ...branchFilter,
+        status: 'closed',
+        createdAt: { gte: startDate, lte: endDate }
+      },
+      _count: { id: true },
+      _sum: { totalIncome: true }
+    }),
+    prisma.shift.groupBy({
+      by: ['branchId'],
+      where: {
+        ...branchFilter,
+        status: 'closed',
+        createdAt: { gte: startDate, lte: endDate }
+      },
+      _sum: { totalIncome: true }
+    }),
+    prisma.attendance.findMany({
+      where: {
+        userId: { in: userIds },
+        ...branchFilter,
+        workDate: { gte: startDate, lte: endDate }
+      },
+      select: { userId: true, workDate: true }
+    }),
+    prisma.cleaningTask.groupBy({
+      by: ['cleanerId'],
+      where: {
+        cleanerId: { in: userIds },
+        ...branchFilter,
+        createdAt: { gte: startDate, lte: endDate },
+        status: 'completed'
+      },
+      _count: { id: true }
+    }),
+    prisma.payrollTransaction.groupBy({
+      by: ['userId', 'type'],
+      where: {
+        userId: { in: userIds },
+        ...branchFilter,
+        date: { gte: startDate, lte: endDate }
+      },
+      _sum: { amount: true }
+    })
+  ]);
+
+  const monthSalaryMap = {};
+  for (const sh of salaryHistories) {
+    monthSalaryMap[sh.userId] = { salary: sh.salary, salaryType: sh.salaryType };
+  }
+
+  const branchIncomeMap = {};
+  for (const b of branchIncomeStats) {
+    branchIncomeMap[b.branchId] = b._sum.totalIncome || 0;
+  }
+
+  const shiftMap = {};
+  for (const s of shiftsStats) {
+    if (!shiftMap[s.adminId]) shiftMap[s.adminId] = { morning: 0, night: 0, daily: 0, totalIncome: 0 };
+    if (s.shiftType === 'morning') shiftMap[s.adminId].morning += s._count.id;
+    if (s.shiftType === 'night') shiftMap[s.adminId].night += s._count.id;
+    if (s.shiftType === 'daily') shiftMap[s.adminId].daily += s._count.id;
+    shiftMap[s.adminId].totalIncome += (s._sum.totalIncome || 0);
+  }
+
+  const userAttendanceDays = {};
+  for (const a of attendanceRecords) {
+    if (!userAttendanceDays[a.userId]) userAttendanceDays[a.userId] = new Set();
+    userAttendanceDays[a.userId].add(new Date(a.workDate).toISOString().slice(0, 10));
+  }
+  const attMap = {};
+  for (const uid of Object.keys(userAttendanceDays)) {
+    attMap[uid] = userAttendanceDays[uid].size;
+  }
+
+  const cleaningMap = {};
+  for (const c of cleaningStats) {
+    cleaningMap[c.cleanerId] = c._count.id;
+  }
+
+  const txMap = {};
+  for (const t of transactionStats) {
+    if (!txMap[t.userId]) txMap[t.userId] = { advance: 0, penalty: 0, bonus: 0, salary_payment: 0 };
+    if (t.type === 'advance') txMap[t.userId].advance += (t._sum.amount || 0);
+    if (t.type === 'penalty') txMap[t.userId].penalty += (t._sum.amount || 0);
+    if (t.type === 'bonus') txMap[t.userId].bonus += (t._sum.amount || 0);
+    if (t.type === 'salary_payment') txMap[t.userId].salary_payment += (t._sum.amount || 0);
+  }
+
+  let totalEarnedSum = 0;
+  const items = [];
+
+  for (const user of allUsers) {
+    const dayShifts = shiftMap[user.id]?.morning || 0;
+    const nightShifts = shiftMap[user.id]?.night || 0;
+    const dailyShifts = shiftMap[user.id]?.daily || 0;
+    const totalShiftIncome = shiftMap[user.id]?.totalIncome || 0;
+    const attendances = attMap[user.id] || 0;
+
+    const effectiveSalary = monthSalaryMap[user.id]?.salary !== undefined ? monthSalaryMap[user.id].salary : (user.salary || 0);
+    const effectiveSalaryType = monthSalaryMap[user.id]?.salaryType || user.salaryType;
+
+    let shiftEarnings = 0;
+    if (effectiveSalaryType === 'per_shift') {
+      if (['admin', 'owner', 'supervisor', 'director'].includes(user.role)) {
+        shiftEarnings = (dayShifts + nightShifts + dailyShifts) * effectiveSalary;
+      } else {
+        shiftEarnings = attendances * effectiveSalary;
+      }
+    } else if (effectiveSalaryType === 'per_room') {
+      shiftEarnings = (cleaningMap[user.id] || 0) * effectiveSalary;
+    }
+    shiftEarnings = roundSalary(shiftEarnings);
+
+    let effectiveKpiPercentage = user.kpiPercentage || 0;
+    let appliedFixedSalary = null;
+
+    if (user.role === 'admin' && user.branch && user.branch.adminKpiTiers) {
+      let tiers = [];
+      try {
+        tiers = typeof user.branch.adminKpiTiers === 'string' ? JSON.parse(user.branch.adminKpiTiers) : user.branch.adminKpiTiers;
+      } catch (e) {}
+
+      if (Array.isArray(tiers) && tiers.length > 0) {
+        const branchTotal = branchIncomeMap[user.branchId] || 0;
+        tiers.sort((a, b) => b.threshold - a.threshold);
+        let tierMet = false;
+        for (const tier of tiers) {
+          if (branchTotal >= tier.threshold) {
+            effectiveKpiPercentage = tier.percentage !== undefined && tier.percentage !== '' ? Number(tier.percentage) : 0;
+            appliedFixedSalary = tier.fixedSalary !== undefined && tier.fixedSalary !== '' ? Number(tier.fixedSalary) : null;
+            tierMet = true;
+            break;
+          }
+        }
+        if (!tierMet) effectiveKpiPercentage = 0;
+      }
+    }
+
+    const kpiEarnings = effectiveKpiPercentage > 0 ? roundSalary(totalShiftIncome * (effectiveKpiPercentage / 100)) : 0;
+    const baseSalary = roundSalary(appliedFixedSalary !== null ? appliedFixedSalary : (effectiveSalaryType === 'static' ? effectiveSalary : shiftEarnings));
+
+    const userTx = txMap[user.id] || { advance: 0, penalty: 0, bonus: 0, salary_payment: 0 };
+    let totalPayable = roundSalary(baseSalary + kpiEarnings + userTx.bonus - userTx.advance - userTx.penalty - userTx.salary_payment);
+    let totalEarned = roundSalary(baseSalary + kpiEarnings + userTx.bonus - userTx.penalty);
+
+    if (user.role === 'director' && totalPayable < 0) {
+      totalEarned = roundSalary(totalEarned - totalPayable);
+      totalPayable = 0;
+    }
+
+    const hasWorkInBranch = dayShifts > 0 || nightShifts > 0 || attendances > 0 || (cleaningMap[user.id] || 0) > 0 || (userTx.advance + userTx.penalty + userTx.bonus + userTx.salary_payment) > 0;
+
+    if (user.createdAt && new Date(user.createdAt) > endDate && !hasWorkInBranch) continue;
+    if (!user.isActive && !hasWorkInBranch) continue;
+    if (Array.isArray(branchIds) && branchIds.length > 0 && !branchIds.includes(user.branchId) && !hasWorkInBranch) continue;
+
+    if (totalEarned > 0) {
+      totalEarnedSum += totalEarned;
+      items.push({
+        id: `payroll-${targetMonthStr}-${user.id}`,
+        date: endDate,
+        amount: totalEarned,
+        method: 'accrued',
+        branchName: user.branch?.name || '-',
+        categoryName: 'Hisoblangan oylik',
+        title: `${user.name} (${user.role})`
+      });
+    }
+  }
+
+  return { totalEarned: totalEarnedSum, items };
+}
+
 function getInvestorAllowedBranchIds(user) {
   let allowedBranchIds = [];
   if (user.role === 'investor') {
@@ -642,7 +854,7 @@ router.get('/statement', authenticate, authorize('investor', 'owner', 'director'
       if (eYear !== year || monthIndex < 0 || monthIndex > 11) continue;
 
       const cls = classifyInvestorExpense(e.category?.name, e.paymentSource, e.categoryId);
-      if (cls.skip) continue;
+      if (cls.skip || cls.key === 'salary') continue; // Зарплата Oylik maosh (Payroll) jadvalidan olinadi
 
       const amt = e.amount || 0;
       totalExpenseByMonth[monthIndex] += amt;
@@ -660,6 +872,19 @@ router.get('/statement', authenticate, authorize('investor', 'owner', 'director'
         }
         dynamicCategoryRowsMap[cls.key].months[monthIndex] += amt;
       }
+    }
+
+    // Зарплата qatorini barcha oylar uchun "Jami hisoblangan oylik" (Payroll totalEarned) dan olamiz
+    const payrollBranchIds = selectedBranchId ? [selectedBranchId] : allowedBranchIds;
+    const payrollResults = await Promise.all(
+      Array.from({ length: 12 }, (_, idx) =>
+        computeMonthlyPayrollForInvestor({ companyId, branchIds: payrollBranchIds, year, monthNum: idx + 1 })
+      )
+    );
+    for (let mIdx = 0; mIdx < 12; mIdx++) {
+      const earned = payrollResults[mIdx]?.totalEarned || 0;
+      expenseRowMap.salary.months[mIdx] = earned;
+      totalExpenseByMonth[mIdx] += earned;
     }
 
     const standardRows = INVESTOR_CASHFLOW_EXPENSE_ROWS.map(def => {
@@ -874,6 +1099,18 @@ router.get('/drilldown', authenticate, authorize('investor', 'owner', 'director'
       });
     }
 
+    const payrollBranchIds = selectedBranchId ? [selectedBranchId] : allowedBranchIds;
+    if (rowKey === 'salary') {
+      const monthIndices = m !== null && m >= 0 && m < 12 ? [m] : Array.from({ length: 12 }, (_, i) => i);
+      const payrollLists = await Promise.all(
+        monthIndices.map(idx =>
+          computeMonthlyPayrollForInvestor({ companyId, branchIds: payrollBranchIds, year: y, monthNum: idx + 1 })
+        )
+      );
+      const items = payrollLists.flatMap(r => r.items).sort((a, b) => b.amount - a.amount);
+      return res.json({ success: true, data: items });
+    }
+
     const queryStart = new Date(startDate);
     queryStart.setDate(queryStart.getDate() - 2);
     const queryEnd = new Date(endDate);
@@ -900,23 +1137,32 @@ router.get('/drilldown', authenticate, authorize('investor', 'owner', 'director'
       const effDate = getEffectiveExpenseDate(e);
       if (effDate < startDate || effDate > endDate) return false;
       const cls = classifyInvestorExpense(e.category?.name, e.paymentSource, e.categoryId);
-      if (cls.skip) return false;
+      if (cls.skip || cls.key === 'salary') return false;
       if (!rowKey || rowKey === 'all_expenses') return true;
       return cls.key === rowKey;
     });
 
-    res.json({
-      success: true,
-      data: filtered.map(e => ({
-        id: e.id,
-        date: getEffectiveExpenseDate(e),
-        amount: e.amount,
-        method: e.paymentSource || 'cash',
-        branchName: e.branch?.name || '-',
-        categoryName: e.category?.name || 'Xarajat',
-        title: e.description || e.category?.name || 'Xarajat'
-      }))
-    });
+    let resultItems = filtered.map(e => ({
+      id: e.id,
+      date: getEffectiveExpenseDate(e),
+      amount: e.amount,
+      method: e.paymentSource || 'cash',
+      branchName: e.branch?.name || '-',
+      categoryName: e.category?.name || 'Xarajat',
+      title: e.description || e.category?.name || 'Xarajat'
+    }));
+
+    if (!rowKey || rowKey === 'all_expenses') {
+      const monthIndices = m !== null && m >= 0 && m < 12 ? [m] : Array.from({ length: 12 }, (_, i) => i);
+      const payrollLists = await Promise.all(
+        monthIndices.map(idx =>
+          computeMonthlyPayrollForInvestor({ companyId, branchIds: payrollBranchIds, year: y, monthNum: idx + 1 })
+        )
+      );
+      resultItems = [...resultItems, ...payrollLists.flatMap(r => r.items)];
+    }
+
+    res.json({ success: true, data: resultItems });
   } catch (error) {
     console.error('Error in GET /api/investor/drilldown:', error);
     res.status(500).json({ success: false, message: 'Detalizatsiyani yuklashda xatolik.' });
