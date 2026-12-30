@@ -180,6 +180,8 @@ router.get('/', authenticate, async (req, res) => {
       stage: l.stage,
       taskStatus: l.taskStatus || 'none',
       taskText: l.taskText || 'No Tasks 🟡',
+      nextCallDate: l.nextCallDate ? l.nextCallDate.toISOString() : null,
+      nextCallNote: l.nextCallNote || '',
       notes: l.notes || '',
       createdAt: l.createdAt.toISOString(),
       rawCreatedAt: l.createdAt,
@@ -266,7 +268,7 @@ router.patch('/:id', authenticate, authorize('operator', 'owner', 'director', 's
     const leadId = parseInt(req.params.id.replace('Lead #', ''));
     const ownLead = await prisma.lead.findFirst({ where: { id: leadId, companyId: req.user.companyId || 1 }, select: { id: true } });
     if (!ownLead) return res.status(404).json({ success: false, message: 'Lid topilmadi' });
-    const { stage, notes, revenue, name, phone, region, taskStatus, taskText, branchId, createdAt } = req.body;
+    const { stage, notes, revenue, name, phone, region, taskStatus, taskText, branchId, createdAt, nextCallDate, nextCallNote } = req.body;
 
     const dataToUpdate = {};
     if (stage !== undefined) dataToUpdate.stage = stage;
@@ -278,6 +280,20 @@ router.patch('/:id', authenticate, authorize('operator', 'owner', 'director', 's
     if (taskStatus !== undefined) dataToUpdate.taskStatus = taskStatus;
     if (taskText !== undefined) dataToUpdate.taskText = taskText;
     if (branchId !== undefined) dataToUpdate.branchId = branchId ? parseInt(branchId) : null;
+    if (nextCallDate !== undefined) {
+      if (nextCallDate === null || nextCallDate === '') {
+        dataToUpdate.nextCallDate = null;
+      } else {
+        const parsedNextCall = new Date(nextCallDate);
+        if (isNaN(parsedNextCall.getTime())) {
+          return res.status(400).json({ success: false, message: "Keyingi qo'ng'iroq sanasi noto'g'ri" });
+        }
+        dataToUpdate.nextCallDate = parsedNextCall;
+      }
+    }
+    if (nextCallNote !== undefined) {
+      dataToUpdate.nextCallNote = nextCallNote ? String(nextCallNote).trim() : null;
+    }
     if (createdAt !== undefined) {
       const parsedDate = new Date(createdAt);
       if (isNaN(parsedDate.getTime())) {
@@ -299,6 +315,8 @@ router.patch('/:id', authenticate, authorize('operator', 'owner', 'director', 's
         dbId: updated.id,
         ...dataToUpdate,
         ...(dataToUpdate.createdAt ? { createdAt: updated.createdAt.toISOString(), rawCreatedAt: updated.createdAt } : {}),
+        ...(dataToUpdate.nextCallDate !== undefined ? { nextCallDate: updated.nextCallDate ? updated.nextCallDate.toISOString() : null } : {}),
+        ...(dataToUpdate.nextCallNote !== undefined ? { nextCallNote: updated.nextCallNote || '' } : {}),
         branch: updated.branch
       });
     }

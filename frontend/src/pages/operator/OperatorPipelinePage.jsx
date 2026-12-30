@@ -24,6 +24,8 @@ import {
   Loader2,
   Megaphone,
   Pencil,
+  Bell,
+  BellRing,
   X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../../lib/api';
@@ -104,6 +106,33 @@ const formatLeadTime = (dateVal) => {
   return `${hours}:${minutes}`;
 };
 
+const toDateInputValue = (dateVal) => {
+  const d = parseLeadDate(dateVal);
+  if (!d) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+};
+
+const getNextCallReminderInfo = (dateVal) => {
+  const d = parseLeadDate(dateVal);
+  if (!d) return null;
+  const now = new Date();
+  const todayMid = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const targetMid = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const diffDays = Math.round((targetMid - todayMid) / 86400000);
+  const dateStr = formatLeadDate(d);
+  if (diffDays < 0) {
+    return { diffDays, status: 'overdue', isDue: true, label: `Muddati o'tgan (${Math.abs(diffDays)} kun)`, dateStr };
+  }
+  if (diffDays === 0) {
+    return { diffDays, status: 'today', isDue: true, label: "Bugun qo'ng'iroq!", dateStr };
+  }
+  if (diffDays === 1) {
+    return { diffDays, status: 'tomorrow', isDue: true, label: 'Ertaga (1 kun qoldi)', dateStr };
+  }
+  return { diffDays, status: 'upcoming', isDue: false, label: `${diffDays} kun qoldi`, dateStr };
+};
+
 export default function OperatorPipelinePage() {
   const [leads, setLeads] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -119,10 +148,17 @@ export default function OperatorPipelinePage() {
   const [editingCreatedAt, setEditingCreatedAt] = useState(false);
   const [createdAtInput, setCreatedAtInput] = useState('');
   const [isSavingCreatedAt, setIsSavingCreatedAt] = useState(false);
+  const [nextCallDateInput, setNextCallDateInput] = useState('');
+  const [nextCallNoteInput, setNextCallNoteInput] = useState('');
+  const [isSavingNextCall, setIsSavingNextCall] = useState(false);
+  const [showRemindersPopover, setShowRemindersPopover] = useState(false);
+  const [bannerDismissed, setBannerDismissed] = useState(false);
 
   useEffect(() => {
     setEditingCreatedAt(false);
-  }, [activeLeadModal?.id]);
+    setNextCallDateInput(toDateInputValue(activeLeadModal?.nextCallDate));
+    setNextCallNoteInput(activeLeadModal?.nextCallNote || '');
+  }, [activeLeadModal?.id, activeLeadModal?.dbId]);
 
   // Branches state
   const [branches, setBranches] = useState([]);
@@ -494,6 +530,67 @@ export default function OperatorPipelinePage() {
     }
   };
 
+  const handleSaveNextCall = async ({ clear = false } = {}) => {
+    if (!activeLeadModal || isSavingNextCall) return true;
+    const dateVal = clear ? null : (nextCallDateInput ? new Date(`${nextCallDateInput}T09:00:00`).toISOString() : null);
+    const noteVal = clear ? '' : nextCallNoteInput.trim();
+    const targetId = activeLeadModal.id;
+    const targetDbId = activeLeadModal.dbId;
+
+    setIsSavingNextCall(true);
+    try {
+      const dbId = targetDbId || targetId;
+      const cleanId = String(dbId).replace('Lead #', '');
+      await api.patch(`/leads/${cleanId}`, {
+        nextCallDate: dateVal,
+        nextCallNote: dateVal ? noteVal : null
+      });
+      setActiveLeadModal(prev => (prev && (prev.id === targetId || prev.dbId === targetDbId))
+        ? { ...prev, nextCallDate: dateVal, nextCallNote: dateVal ? noteVal : '' }
+        : prev);
+      setLeads(prev => prev.map(l => (l.id === targetId || l.dbId === targetDbId)
+        ? { ...l, nextCallDate: dateVal, nextCallNote: dateVal ? noteVal : '' }
+        : l));
+      if (clear) {
+        setNextCallDateInput('');
+        setNextCallNoteInput('');
+        toast.success("Eslatma bajarildi deb belgilandi");
+      } else if (dateVal) {
+        toast.success(`Keyingi qo'ng'iroq sanasi saqlandi: ${formatLeadDate(dateVal)}`);
+      } else {
+        toast.success("Keyingi qo'ng'iroq sanasi o'chirildi");
+      }
+      return true;
+    } catch (err) {
+      console.error('Error saving nextCallDate:', err);
+      toast.error("Eslatma sanasini saqlashda xatolik yuz berdi");
+      return false;
+    } finally {
+      setIsSavingNextCall(false);
+    }
+  };
+
+  const handleCompleteReminder = async (lead, e) => {
+    if (e) e.stopPropagation();
+    const targetId = lead.id;
+    const targetDbId = lead.dbId;
+    try {
+      const dbId = targetDbId || targetId;
+      const cleanId = String(dbId).replace('Lead #', '');
+      await api.patch(`/leads/${cleanId}`, { nextCallDate: null, nextCallNote: null });
+      setLeads(prev => prev.map(l => (l.id === targetId || l.dbId === targetDbId)
+        ? { ...l, nextCallDate: null, nextCallNote: '' }
+        : l));
+      setActiveLeadModal(prev => (prev && (prev.id === targetId || prev.dbId === targetDbId))
+        ? { ...prev, nextCallDate: null, nextCallNote: '' }
+        : prev);
+      toast.success("Eslatma yopildi");
+    } catch (err) {
+      console.error('Error clearing reminder:', err);
+      toast.error("Eslatmani yopishda xatolik");
+    }
+  };
+
   const handleBranchChange = async (newBranchId) => {
     if (!activeLeadModal) return;
     const bId = newBranchId ? parseInt(newBranchId) : null;
@@ -616,6 +713,13 @@ export default function OperatorPipelinePage() {
       if (!savedRevenue) return;
     }
 
+    const currentNextCallStr = toDateInputValue(activeLeadModal.nextCallDate);
+    const currentNextNoteStr = activeLeadModal.nextCallNote || '';
+    if (nextCallDateInput !== currentNextCallStr || nextCallNoteInput.trim() !== currentNextNoteStr) {
+      const savedNextCall = await handleSaveNextCall();
+      if (!savedNextCall) return;
+    }
+
     if (newNoteText.trim()) {
       const noteText = newNoteText;
       const newTimelineItem = {
@@ -694,6 +798,16 @@ export default function OperatorPipelinePage() {
     return cleanName.includes(q) || cleanPhone.includes(q) || cleanNotes.includes(q);
   });
 
+  const dueReminders = leads
+    .map(l => ({ lead: l, info: getNextCallReminderInfo(l.nextCallDate) }))
+    .filter(item => item.info && item.info.isDue)
+    .sort((a, b) => a.info.diffDays - b.info.diffDays);
+
+  const upcomingReminders = leads
+    .map(l => ({ lead: l, info: getNextCallReminderInfo(l.nextCallDate) }))
+    .filter(item => item.info && !item.info.isDue)
+    .sort((a, b) => a.info.diffDays - b.info.diffDays);
+
   return (
     <div className="h-[100dvh] bg-[#f1f5f9] text-slate-800 flex flex-col font-sans overflow-hidden pb-[120px] sm:pb-16">
 
@@ -743,9 +857,126 @@ export default function OperatorPipelinePage() {
           </div>
         </div>
 
-        {/* Right: Search & + New Lead */}
+        {/* Right: Reminders Bell, Search & + New Lead */}
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center w-full sm:w-auto gap-2 sm:gap-3">
-          <div className="relative w-full sm:w-72">
+          {/* Eslatmalar (1 kun oldin notification) */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setShowRemindersPopover(prev => !prev)}
+              className={`relative px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-all shadow-2xs ${
+                dueReminders.length > 0
+                  ? 'bg-amber-50 border-amber-300 text-amber-800 hover:bg-amber-100'
+                  : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+              }`}
+              title="Keyingi qo'ng'iroq eslatmalari"
+            >
+              {dueReminders.length > 0 ? (
+                <BellRing className="w-4 h-4 text-amber-600 animate-bounce" />
+              ) : (
+                <Bell className="w-4 h-4 text-slate-500" />
+              )}
+              <span className="hidden md:inline">Eslatmalar</span>
+              {dueReminders.length > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black leading-none">
+                  {dueReminders.length}
+                </span>
+              )}
+            </button>
+
+            {showRemindersPopover && (
+              <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white rounded-2xl border border-slate-200 shadow-2xl z-50 overflow-hidden">
+                <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <BellRing className="w-4 h-4 text-amber-600" />
+                    <span className="text-xs font-extrabold text-slate-800">Qayta qo'ng'iroq eslatmalari</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowRemindersPopover(false)}
+                    className="p-1 rounded-lg hover:bg-slate-200 text-slate-500"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <div className="max-h-96 overflow-y-auto divide-y divide-slate-100">
+                  {dueReminders.length === 0 && upcomingReminders.length === 0 ? (
+                    <div className="p-6 text-center text-xs text-slate-400">
+                      Hozircha belgilangan eslatmalar yo'q
+                    </div>
+                  ) : (
+                    <>
+                      {dueReminders.map(({ lead, info }) => (
+                        <div
+                          key={lead.id || lead.dbId}
+                          onClick={() => {
+                            setActiveLeadModal(lead);
+                            setShowRemindersPopover(false);
+                          }}
+                          className="p-3 hover:bg-amber-50/60 cursor-pointer flex items-start justify-between gap-2 transition-colors"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-extrabold text-xs text-slate-900 truncate">{cleanText(lead.name, 'Mijoz')}</span>
+                              <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold ${
+                                info.status === 'tomorrow'
+                                  ? 'bg-amber-100 text-amber-800 border border-amber-200'
+                                  : 'bg-rose-100 text-rose-700 border border-rose-200'
+                              }`}>
+                                {info.label}
+                              </span>
+                            </div>
+                            <p className="text-[11px] font-mono font-semibold text-emerald-700 mt-0.5">{formatPhone(lead.phone)}</p>
+                            <p className="text-[11px] text-slate-500 mt-0.5">
+                              Sana: <strong className="text-slate-700">{info.dateStr}</strong>
+                              {lead.nextCallNote ? ` · ${lead.nextCallNote}` : ''}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={(e) => handleCompleteReminder(lead, e)}
+                            className="p-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white border border-emerald-200 shrink-0 transition-colors"
+                            title="Bajarildi (eslatmani yopish)"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+
+                      {upcomingReminders.length > 0 && (
+                        <div className="bg-slate-50/70">
+                          <div className="px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                            Rejalashtirilgan ({upcomingReminders.length})
+                          </div>
+                          {upcomingReminders.slice(0, 5).map(({ lead, info }) => (
+                            <div
+                              key={lead.id || lead.dbId}
+                              onClick={() => {
+                                setActiveLeadModal(lead);
+                                setShowRemindersPopover(false);
+                              }}
+                              className="px-3 py-2 hover:bg-slate-100 cursor-pointer flex items-center justify-between gap-2 text-xs"
+                            >
+                              <div className="min-w-0">
+                                <span className="font-bold text-slate-700 truncate block">{cleanText(lead.name, 'Mijoz')}</span>
+                                <span className="text-[10px] text-slate-500 font-mono">{formatPhone(lead.phone)}</span>
+                              </div>
+                              <span className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-bold shrink-0">
+                                {info.dateStr} ({info.label})
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="relative w-full sm:w-64">
             <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
@@ -767,6 +998,52 @@ export default function OperatorPipelinePage() {
           </button>
         </div>
       </div>
+
+      {/* DUE REMINDERS ALERT BANNER (1 kun oldin / bugun / muddati o'tgan) */}
+      {dueReminders.length > 0 && !bannerDismissed && (
+        <div className="bg-amber-50 border-b border-amber-200 px-6 py-2 flex items-center justify-between gap-3 shrink-0 z-20">
+          <div className="flex items-center gap-2.5 min-w-0 overflow-x-auto">
+            <span className="flex items-center gap-1.5 text-xs font-extrabold text-amber-900 shrink-0">
+              <BellRing className="w-4 h-4 text-amber-600 shrink-0" />
+              Eslatma ({dueReminders.length}):
+            </span>
+            <div className="flex items-center gap-1.5">
+              {dueReminders.slice(0, 4).map(({ lead, info }) => (
+                <button
+                  key={lead.id || lead.dbId}
+                  type="button"
+                  onClick={() => setActiveLeadModal(lead)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1.5 border transition-all shrink-0 ${
+                    info.status === 'tomorrow'
+                      ? 'bg-white hover:bg-amber-100 text-amber-900 border-amber-300'
+                      : 'bg-rose-50 hover:bg-rose-100 text-rose-800 border-rose-300'
+                  }`}
+                >
+                  <span>{cleanText(lead.name, 'Mijoz')}</span>
+                  <span className="opacity-75 font-mono">· {info.dateStr} ({info.status === 'tomorrow' ? 'Ertaga' : info.status === 'today' ? 'Bugun' : "O'tgan"})</span>
+                </button>
+              ))}
+              {dueReminders.length > 4 && (
+                <button
+                  type="button"
+                  onClick={() => setShowRemindersPopover(true)}
+                  className="text-[11px] font-bold text-amber-800 underline shrink-0"
+                >
+                  +{dueReminders.length - 4} ta yana
+                </button>
+              )}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setBannerDismissed(true)}
+            className="p-1 rounded-lg text-amber-700 hover:bg-amber-200/60 shrink-0"
+            title="Yashirish"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* KANBAN BOARD SCROLL CONTAINER - FULL HEIGHT TO FOOTER */}
       {loading ? (
@@ -951,6 +1228,25 @@ export default function OperatorPipelinePage() {
                                 {displayRegion}
                               </span>
                             )}
+
+                            {(() => {
+                              const rem = getNextCallReminderInfo(lead.nextCallDate);
+                              if (!rem) return null;
+                              const badgeClass = rem.status === 'tomorrow'
+                                ? 'bg-amber-100 text-amber-800 border-amber-300'
+                                : rem.isDue
+                                  ? 'bg-rose-100 text-rose-700 border-rose-300'
+                                  : 'bg-indigo-50 text-indigo-700 border-indigo-200';
+                              return (
+                                <span
+                                  className={`px-2 py-0.5 font-extrabold text-[10px] rounded-md border flex items-center gap-1 ${badgeClass}`}
+                                  title={lead.nextCallNote ? `Eslatma: ${lead.nextCallNote}` : `Keyingi qo'ng'iroq: ${rem.dateStr}`}
+                                >
+                                  <Bell className="w-2.5 h-2.5 shrink-0" />
+                                  {rem.dateStr} ({rem.status === 'tomorrow' ? 'Ertaga' : rem.status === 'today' ? 'Bugun' : rem.status === 'overdue' ? "O'tgan" : rem.label})
+                                </span>
+                              );
+                            })()}
                           </div>
 
                           {/* Revenue & Quick Stage Select */}
@@ -1176,6 +1472,61 @@ export default function OperatorPipelinePage() {
                         )}
                       </button>
                     </div>
+                  </div>
+
+                  {/* Keyingi qo'ng'iroq sanasi (1 kun oldin eslatma) */}
+                  <div className="pt-2.5 border-t border-slate-100 space-y-2 font-semibold">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-slate-500 flex items-center gap-1.5">
+                        <BellRing className="w-3.5 h-3.5 text-amber-500" /> Keyingi qo'ng'iroq sanasi:
+                      </span>
+                      {activeLeadModal.nextCallDate && (
+                        <button
+                          type="button"
+                          onClick={() => handleSaveNextCall({ clear: true })}
+                          disabled={isSavingNextCall}
+                          className="text-[10px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2 py-0.5 rounded-md transition-colors"
+                          title="Qo'ng'iroq qilindi, eslatmani yopish"
+                        >
+                          ✓ Bajarildi
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="date"
+                        value={nextCallDateInput}
+                        onChange={(e) => setNextCallDateInput(e.target.value)}
+                        className="flex-1 min-w-0 bg-amber-50/50 border border-amber-300 focus:border-amber-500 focus:bg-white rounded-xl px-2.5 py-1.5 text-xs font-mono font-bold text-slate-800 focus:outline-none transition-all"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleSaveNextCall()}
+                        disabled={isSavingNextCall || (nextCallDateInput === toDateInputValue(activeLeadModal.nextCallDate) && nextCallNoteInput.trim() === (activeLeadModal.nextCallNote || ''))}
+                        className="p-1.5 bg-amber-500 hover:bg-amber-600 disabled:opacity-30 text-white rounded-lg transition-all shadow-2xs shrink-0"
+                        title="Eslatma sanasini saqlash"
+                      >
+                        {isSavingNextCall ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
+
+                    <input
+                      type="text"
+                      value={nextCallNoteInput}
+                      onChange={(e) => setNextCallNoteInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleSaveNextCall();
+                        }
+                      }}
+                      placeholder="Eslatma izohi (masalan: 20-yanvar kelmoqchi)..."
+                      className="w-full bg-slate-50 border border-slate-200 focus:border-amber-400 focus:bg-white rounded-xl px-2.5 py-1.5 text-[11px] text-slate-700 focus:outline-none"
+                    />
+                    <p className="text-[10px] text-slate-400 font-normal">
+                      Belgilangan sanadan 1 kun oldin CRM'da eslatma chiqadi.
+                    </p>
                   </div>
                 </div>
 

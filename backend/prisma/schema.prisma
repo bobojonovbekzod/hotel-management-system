@@ -654,6 +654,8 @@ model Lead {
   stage        String        @default("new") // new, no_answer, info_given, booked, sold, deferred, repeat_sale, rejected, not_our_cat, expired
   taskStatus   String?       @default("none")
   taskText     String?
+  nextCallDate DateTime?     // Keyingi qo'ng'iroq / qayta aloqa sanasi (eslatma uchun)
+  nextCallNote String?       // Eslatma izohi
   assignedToId Int?
   adId         String?       // Meta reklama ID si (qaysi reklamadan kelgani); eski lidlarda bo'sh
   createdAt    DateTime      @default(now())
