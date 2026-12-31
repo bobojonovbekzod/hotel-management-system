@@ -1565,8 +1565,13 @@ export default function ExpensesPage() {
               <div className="text-lg font-extrabold text-emerald-700 truncate">
                 {(marketingRoiData?.summary?.totalLeadRevenue || 0).toLocaleString()} <span className="text-xs font-normal text-slate-500">so'm</span>
               </div>
-              <div className="text-[11px] text-slate-400 mt-1">
-                {marketingRoiData?.summary?.soldLeadsCount || 0} ta buyurtma
+              <div className="flex items-center justify-between gap-2 mt-1">
+                <span className="text-[11px] text-slate-400">
+                  {marketingRoiData?.summary?.soldLeadsCount || 0} ta buyurtma
+                </span>
+                <span className="text-[11px] font-bold text-emerald-700 bg-emerald-100/80 px-1.5 py-0.5 rounded-md border border-emerald-200/70">
+                  {marketingRoiData?.summary?.conversionRate || 0}%
+                </span>
               </div>
             </div>
 
