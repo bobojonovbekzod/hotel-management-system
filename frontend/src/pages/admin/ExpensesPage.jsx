@@ -1540,8 +1540,8 @@ export default function ExpensesPage() {
             </div>
           )}
 
-          {/* 6 Key Performance Indicators (KPI Cards) */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3.5">
+          {/* 5 Key Performance Indicators (KPI Cards) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
             {/* 1. Marketing Cost */}
             <div className="card p-4 border-l-4 border-rose-500 bg-gradient-to-br from-rose-50/40 to-white shadow-2xs">
               <div className="flex items-center justify-between text-slate-500 mb-1">
@@ -1587,25 +1587,7 @@ export default function ExpensesPage() {
               </div>
             </div>
 
-            {/* 4. ROMI Multiplier */}
-            <div className="card p-4 border-l-4 border-purple-500 bg-gradient-to-br from-purple-50/40 to-white shadow-2xs">
-              <div className="flex items-center justify-between text-slate-500 mb-1">
-                <span className="text-[11px] font-bold uppercase tracking-wider">ROMI Qaytimi</span>
-                <BarChart3 size={16} className="text-purple-500" />
-              </div>
-              <div className="text-lg font-extrabold text-purple-700 truncate">
-                {marketingRoiData?.summary?.roiMultiplier !== null && marketingRoiData?.summary?.roiMultiplier !== undefined
-                  ? `${marketingRoiData.summary.roiMultiplier}x`
-                  : '—'}
-              </div>
-              <div className="text-[11px] text-slate-400 mt-1 truncate">
-                {marketingRoiData?.summary?.romiPercent !== null && marketingRoiData?.summary?.romiPercent !== undefined
-                  ? `${marketingRoiData.summary.romiPercent > 0 ? '+' : ''}${marketingRoiData.summary.romiPercent}% foyda`
-                  : '1 so\'m investitsiya'}
-              </div>
-            </div>
-
-            {/* 5. CAC (Cost per Customer) */}
+            {/* 4. CAC (Cost per Customer) */}
             <div className="card p-4 border-l-4 border-indigo-500 bg-gradient-to-br from-indigo-50/40 to-white shadow-2xs">
               <div className="flex items-center justify-between text-slate-500 mb-1">
                 <span className="text-[11px] font-bold uppercase tracking-wider">Mijoz Narxi (CAC)</span>
@@ -1619,20 +1601,55 @@ export default function ExpensesPage() {
               </div>
             </div>
 
-            {/* 6. Conversion Rate & CPL */}
+            {/* 5. Total CRM Leads */}
             <div className="card p-4 border-l-4 border-teal-500 bg-gradient-to-br from-teal-50/40 to-white shadow-2xs">
               <div className="flex items-center justify-between text-slate-500 mb-1">
-                <span className="text-[11px] font-bold uppercase tracking-wider">Konversiya</span>
+                <span className="text-[11px] font-bold uppercase tracking-wider">CRM Lidlari</span>
                 <Users size={16} className="text-teal-500" />
               </div>
               <div className="text-lg font-extrabold text-teal-700 truncate">
-                {marketingRoiData?.summary?.conversionRate || 0}%
+                {(marketingRoiData?.summary?.totalLeadsCount || 0).toLocaleString()} <span className="text-xs font-normal text-slate-500">ta</span>
               </div>
               <div className="text-[11px] text-slate-400 mt-1 truncate">
                 Lid narxi: {(marketingRoiData?.summary?.costPerLead || 0).toLocaleString()} so'm
               </div>
             </div>
           </div>
+
+          {/* Oylar kesimida CRM ga tushgan lidlar */}
+          {marketingRoiData?.monthlyLeads && (
+            <div className="card p-0 overflow-hidden shadow-xs">
+              <div className="p-3.5 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between">
+                <h4 className="font-bold text-slate-900 text-xs flex items-center gap-2">
+                  <Users size={16} className="text-teal-600" />
+                  Oylar Kesimida CRM ga Tushgan Lidlar ({marketingRoiData?.year || new Date().getFullYear()}-yil)
+                </h4>
+                <span className="text-[11px] text-slate-500 font-semibold">
+                  Jami: {marketingRoiData.monthlyLeads.reduce((s, m) => s + (m.totalLeads || 0), 0).toLocaleString()} ta lid
+                </span>
+              </div>
+              <div className="p-3.5 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5">
+                {marketingRoiData.monthlyLeads.map((m) => (
+                  <div
+                    key={m.monthIndex}
+                    className={`p-3 rounded-xl border transition-colors ${
+                      m.totalLeads > 0
+                        ? 'bg-teal-50/40 border-teal-200/70'
+                        : 'bg-slate-50/60 border-slate-100 opacity-65'
+                    }`}
+                  >
+                    <div className="text-[11px] font-bold text-slate-500 uppercase">{m.monthName}</div>
+                    <div className="text-lg font-extrabold text-slate-900 mt-0.5">
+                      {m.totalLeads.toLocaleString()} <span className="text-xs font-normal text-slate-500">ta</span>
+                    </div>
+                    <div className="text-[11px] text-emerald-700 font-semibold mt-0.5">
+                      Buyurtma: {m.soldCount} ta
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Two-Column Grid: Branch Performance & Marketing Expenses */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

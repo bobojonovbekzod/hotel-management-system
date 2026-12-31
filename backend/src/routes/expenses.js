@@ -399,6 +399,40 @@ router.get('/marketing-roi', authenticate, authorize('owner', 'superadmin', 'dir
     const cac = soldLeadsCount > 0 ? Math.round(totalMarketingCost / soldLeadsCount) : 0;
     const costPerLead = totalLeadsCount > 0 ? Math.round(totalMarketingCost / totalLeadsCount) : 0;
 
+    // Har bir oyda CRM ga tushgan lidlar soni (tanlangan yil bo'yicha, Toshkent +05:00)
+    const targetYear = eDate.getUTCFullYear();
+    const yearStartUtc = new Date(Date.UTC(targetYear, 0, 1, 0, 0, 0) - 5 * 60 * 60 * 1000);
+    const yearEndUtc = new Date(Date.UTC(targetYear, 11, 31, 23, 59, 59, 999) - 5 * 60 * 60 * 1000);
+    const yearLeads = await prisma.lead.findMany({
+      where: {
+        companyId,
+        createdAt: { gte: yearStartUtc, lte: yearEndUtc }
+      },
+      select: { stage: true, revenue: true, createdAt: true }
+    });
+
+    const MONTHS_UZ = ['Yanvar', 'Fevral', 'Mart', 'Aprel', 'May', 'Iyun', 'Iyul', 'Avgust', 'Sentyabr', 'Oktyabr', 'Noyabr', 'Dekabr'];
+    const monthlyLeads = MONTHS_UZ.map((name, idx) => ({
+      monthIndex: idx,
+      monthName: name,
+      totalLeads: 0,
+      soldCount: 0,
+      revenue: 0
+    }));
+
+    for (const l of yearLeads) {
+      const uzDate = new Date(new Date(l.createdAt).getTime() + 5 * 60 * 60 * 1000);
+      if (uzDate.getUTCFullYear() !== targetYear) continue;
+      const mIdx = uzDate.getUTCMonth();
+      if (mIdx >= 0 && mIdx < 12) {
+        monthlyLeads[mIdx].totalLeads += 1;
+        if (['booked', 'sold', 'repeat_sale'].includes(l.stage)) {
+          monthlyLeads[mIdx].soldCount += 1;
+          monthlyLeads[mIdx].revenue += (l.revenue || 0);
+        }
+      }
+    }
+
     res.json({
       success: true,
       data: {
@@ -406,6 +440,7 @@ router.get('/marketing-roi', authenticate, authorize('owner', 'superadmin', 'dir
           startDate: startDate || defaultStart,
           endDate: endDate || defaultEnd
         },
+        year: targetYear,
         summary: {
           totalMarketingCost,
           totalLeadRevenue,
@@ -421,6 +456,7 @@ router.get('/marketing-roi', authenticate, authorize('owner', 'superadmin', 'dir
         byChannel,
         byBranch,
         dailyLeads,
+        monthlyLeads,
         marketingExpenses: marketingExpenses.map(e => ({
           id: e.id,
           amount: e.amount,
