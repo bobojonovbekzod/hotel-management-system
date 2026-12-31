@@ -1611,45 +1611,10 @@ export default function ExpensesPage() {
                 {(marketingRoiData?.summary?.totalLeadsCount || 0).toLocaleString()} <span className="text-xs font-normal text-slate-500">ta</span>
               </div>
               <div className="text-[11px] text-slate-400 mt-1 truncate">
-                Lid narxi: {(marketingRoiData?.summary?.costPerLead || 0).toLocaleString()} so'm
+                Tanlangan davrda tushgan
               </div>
             </div>
           </div>
-
-          {/* Oylar kesimida CRM ga tushgan lidlar */}
-          {marketingRoiData?.monthlyLeads && (
-            <div className="card p-0 overflow-hidden shadow-xs">
-              <div className="p-3.5 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between">
-                <h4 className="font-bold text-slate-900 text-xs flex items-center gap-2">
-                  <Users size={16} className="text-teal-600" />
-                  Oylar Kesimida CRM ga Tushgan Lidlar ({marketingRoiData?.year || new Date().getFullYear()}-yil)
-                </h4>
-                <span className="text-[11px] text-slate-500 font-semibold">
-                  Jami: {marketingRoiData.monthlyLeads.reduce((s, m) => s + (m.totalLeads || 0), 0).toLocaleString()} ta lid
-                </span>
-              </div>
-              <div className="p-3.5 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5">
-                {marketingRoiData.monthlyLeads.map((m) => (
-                  <div
-                    key={m.monthIndex}
-                    className={`p-3 rounded-xl border transition-colors ${
-                      m.totalLeads > 0
-                        ? 'bg-teal-50/40 border-teal-200/70'
-                        : 'bg-slate-50/60 border-slate-100 opacity-65'
-                    }`}
-                  >
-                    <div className="text-[11px] font-bold text-slate-500 uppercase">{m.monthName}</div>
-                    <div className="text-lg font-extrabold text-slate-900 mt-0.5">
-                      {m.totalLeads.toLocaleString()} <span className="text-xs font-normal text-slate-500">ta</span>
-                    </div>
-                    <div className="text-[11px] text-emerald-700 font-semibold mt-0.5">
-                      Buyurtma: {m.soldCount} ta
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
 
           {/* Two-Column Grid: Branch Performance & Marketing Expenses */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
