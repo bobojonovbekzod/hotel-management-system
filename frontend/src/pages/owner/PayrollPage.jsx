@@ -5,7 +5,8 @@ import toast from 'react-hot-toast';
 import { 
   Download, Printer, Filter, Wallet, CheckCircle, Search, 
   TrendingUp, TrendingDown, DollarSign, X, Trash2, Loader2,
-  Users, Award, Building2, BedDouble, HelpCircle, Info, Sparkles, RefreshCw
+  Users, Award, Building2, BedDouble, HelpCircle, Info, Sparkles, RefreshCw,
+  ArrowUp, ArrowDown, ArrowUpDown
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { formatNumberInput, parseNumberInput } from '../../lib/formatters';
@@ -28,6 +29,39 @@ export default function PayrollPage() {
   const [kpiData, setKpiData] = useState(null);
   const [kpiLoading, setKpiLoading] = useState(false);
   const [kpiBranchFilter, setKpiBranchFilter] = useState('');
+  const [kpiSortConfig, setKpiSortConfig] = useState({ key: null, direction: 'desc' });
+
+  const handleKpiSort = (key) => {
+    setKpiSortConfig((prev) => ({
+      key,
+      direction: prev.key === key && prev.direction === 'desc' ? 'asc' : 'desc'
+    }));
+  };
+
+  const renderKpiSortIcon = (key) => {
+    if (kpiSortConfig.key !== key) {
+      return <ArrowUpDown size={14} className="text-slate-400 opacity-50 group-hover:opacity-100 transition-opacity shrink-0" />;
+    }
+    return kpiSortConfig.direction === 'asc'
+      ? <ArrowUp size={14} className="text-indigo-600 shrink-0" />
+      : <ArrowDown size={14} className="text-indigo-600 shrink-0" />;
+  };
+
+  const getSortedKpiBranches = (branchesList = []) => {
+    if (!kpiSortConfig.key) return branchesList;
+    const { key, direction } = kpiSortConfig;
+    const dir = direction === 'asc' ? 1 : -1;
+    return [...branchesList].sort((a, b) => {
+      if (key === 'branchName') {
+        return (a.branch?.name || '').localeCompare(b.branch?.name || '') * dir;
+      }
+      const getVal = (item) => {
+        if (key === 'totalPaidRevenue') return item.metrics.totalPaidRevenue ?? item.metrics.totalRoomRevenue ?? 0;
+        return item.metrics[key] ?? 0;
+      };
+      return (getVal(a) - getVal(b)) * dir;
+    });
+  };
 
   const [showFinanceModal, setShowFinanceModal] = useState(false);
   const [financeUser, setFinanceUser] = useState(null);
@@ -701,19 +735,52 @@ export default function PayrollPage() {
                   <table className="w-full text-left">
                     <thead>
                       <tr className="bg-slate-100/80 border-b border-slate-200 text-xs font-bold text-slate-700 uppercase tracking-wider">
-                        <th className="py-3.5 px-4 text-left">Filial & Mas'ul Direktor</th>
-                        <th className="py-3.5 px-3 text-center">Sig'im (Xonalar)</th>
-                        <th className="py-3.5 px-3 text-center">Sotilgan Xonalar</th>
-                        <th className="py-3.5 px-3 text-center bg-emerald-50/70 text-emerald-900">Bandlik</th>
-                        <th className="py-3.5 px-3 text-right bg-sky-50/70 text-sky-900">O'rtacha Narx (ADR)</th>
-                        <th className="py-3.5 px-3 text-right bg-amber-50/70 text-amber-900">Jami Tushum</th>
-                        <th className="py-3.5 px-4 text-right bg-indigo-100/80 text-indigo-950 font-extrabold border-l-2 border-indigo-300">
-                          RevPAR (Daromad/xona)
+                        <th onClick={() => handleKpiSort('branchName')} className="py-3.5 px-4 text-left cursor-pointer select-none group hover:bg-slate-200/60 transition-colors">
+                          <div className="flex items-center gap-1.5">
+                            <span>Filial & Mas'ul Direktor</span>
+                            {renderKpiSortIcon('branchName')}
+                          </div>
+                        </th>
+                        <th onClick={() => handleKpiSort('totalRooms')} className="py-3.5 px-3 text-center cursor-pointer select-none group hover:bg-slate-200/60 transition-colors">
+                          <div className="flex items-center justify-center gap-1.5">
+                            <span>Sig'im (Xonalar)</span>
+                            {renderKpiSortIcon('totalRooms')}
+                          </div>
+                        </th>
+                        <th onClick={() => handleKpiSort('soldRoomNights')} className="py-3.5 px-3 text-center cursor-pointer select-none group hover:bg-slate-200/60 transition-colors">
+                          <div className="flex items-center justify-center gap-1.5">
+                            <span>Sotilgan Xonalar</span>
+                            {renderKpiSortIcon('soldRoomNights')}
+                          </div>
+                        </th>
+                        <th onClick={() => handleKpiSort('occupancyRate')} className="py-3.5 px-3 text-center bg-emerald-50/70 text-emerald-900 cursor-pointer select-none group hover:bg-emerald-100/70 transition-colors">
+                          <div className="flex items-center justify-center gap-1.5">
+                            <span>Bandlik</span>
+                            {renderKpiSortIcon('occupancyRate')}
+                          </div>
+                        </th>
+                        <th onClick={() => handleKpiSort('adr')} className="py-3.5 px-3 text-right bg-sky-50/70 text-sky-900 cursor-pointer select-none group hover:bg-sky-100/70 transition-colors">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <span>O'rtacha Narx (ADR)</span>
+                            {renderKpiSortIcon('adr')}
+                          </div>
+                        </th>
+                        <th onClick={() => handleKpiSort('totalPaidRevenue')} className="py-3.5 px-3 text-right bg-amber-50/70 text-amber-900 cursor-pointer select-none group hover:bg-amber-100/70 transition-colors">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <span>Jami Tushum</span>
+                            {renderKpiSortIcon('totalPaidRevenue')}
+                          </div>
+                        </th>
+                        <th onClick={() => handleKpiSort('revPar')} className="py-3.5 px-4 text-right bg-indigo-100/80 text-indigo-950 font-extrabold border-l-2 border-indigo-300 cursor-pointer select-none group hover:bg-indigo-200/70 transition-colors">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <span>RevPAR (Daromad/xona)</span>
+                            {renderKpiSortIcon('revPar')}
+                          </div>
                         </th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 text-sm">
-                      {kpiData.branches.map((item) => {
+                      {getSortedKpiBranches(kpiData.branches).map((item) => {
                         const m = item.metrics;
                         const hasDirector = item.branch.directors && item.branch.directors.length > 0;
                         
